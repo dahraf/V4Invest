@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS catalog_observations (
 CREATE INDEX IF NOT EXISTS catalog_time_idx
     ON catalog_observations(source_id, instrument_id, observed_at DESC);
 '''
+OPTIONAL_FIELDS = ('isin', 'market', 'instrument_type', 'sector', 'industry', 'name_en')
 _TRANSLATION = str.maketrans('يىك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'ییک01234567890123456789')
 
 
@@ -55,7 +56,16 @@ def _record(row: dict) -> dict:
         raise ValueError('Aliases must be nonempty strings')
     if not normalize(row['symbol']) or not normalize(row['name']):
         raise ValueError('Empty normalized name or symbol')
-    return {**{key: row[key] for key in fields}, 'aliases': sorted(set(aliases))}
+    record = {**{key: row[key] for key in fields}, 'aliases': sorted(set(aliases))}
+    for key in OPTIONAL_FIELDS:  # descriptive fields kept only when provided
+        if row.get(key) is not None:
+            if not isinstance(row[key], str) or not row[key].strip():
+                raise ValueError(f'{key} must be a nonempty string when given')
+            record[key] = row[key].strip()
+    unknown = set(row) - {*fields, 'aliases', *OPTIONAL_FIELDS}
+    if unknown:
+        raise ValueError(f'Unknown fields: {", ".join(sorted(unknown))}')
+    return record
 
 
 def import_catalog(db: sqlite3.Connection, source_id: str, source_url: str,
