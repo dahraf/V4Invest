@@ -29,6 +29,68 @@ const REASON = {
   'capped at hold: loss-making': 'به‌دلیل زیان‌دهی حداکثر «نگه‌داری»',
 };
 
+// ---- Data access: live API (python -m v4invest.web) or static JSON (GitHub Pages) -------
+const STATIC = document.querySelector('meta[name="v4i-mode"]')?.content === 'static';
+const AR = { 'ي': 'ی', 'ى': 'ی', 'ك': 'ک' };
+const KEYS = { q: 'ض', w: 'ص', e: 'ث', r: 'ق', t: 'ف', y: 'غ', u: 'ع', i: 'ه', o: 'خ', p: 'ح', '[': 'ج', ']': 'چ', a: 'ش', s: 'س', d: 'ی', f: 'ب', g: 'ل', h: 'ا', j: 'ت', k: 'ن', l: 'م', ';': 'ک', "'": 'گ', z: 'ظ', x: 'ط', c: 'ز', v: 'ر', b: 'ذ', n: 'د', m: 'پ', ',': 'و', '\\': 'پ', H: 'آ' };
+function norm(text) {
+  return text.normalize('NFKC').replace(/[يىك]/g, (c) => AR[c]).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).toLowerCase().replace(/[\u064b-\u065f\u0670]/g, '')
+    .replace(/[\u200c\u200d]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function oneEdit(a, b) {
+  if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    const d = [...a].map((c, i) => (c !== b[i] ? i : -1)).filter((i) => i >= 0);
+    return d.length === 1 || (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]);
+  }
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  return [...l].some((_, i) => l.slice(0, i) + l.slice(i + 1) === s);
+}
+function rankStatic(index, term) {
+  const c = term.replace(/ /g, '');
+  const hits = [];
+  for (const r of index) {
+    const sym = r.k_symbol.replace(/ /g, ''), names = r.k_names;
+    let score = 0;
+    if (c === sym) score = 100; else if (r.k_isin && c === r.k_isin) score = 98;
+    else if (names.some((n) => n.replace(/ /g, '') === c)) score = 95;
+    else if (sym.startsWith(c)) score = 90 - Math.min(sym.length - c.length, 9);
+    else if (names.some((n) => n.startsWith(term) || n.split(' ').some((w) => w.startsWith(term)))) score = 80;
+    else if (sym.includes(c) || names.some((n) => n.replace(/ /g, '').includes(c))) score = 70;
+    else if (c.length >= 3 && oneEdit(c, sym)) score = 65;
+    if (score) hits.push({ score, r });
+  }
+  return hits;
+}
+let staticIndex = null;
+async function staticSearch(query) {
+  staticIndex = staticIndex || (await (await fetch('data/search.json')).json());
+  const term = norm(query);
+  let hits = rankStatic(staticIndex, term);
+  if (/^[\x00-\x7f]+$/.test(query) && !hits.some((h) => h.score >= 90)) {
+    const fixed = norm([...query.trim()].map((ch) => KEYS[ch] ?? ch).join(''));
+    if (fixed !== term) hits = hits.concat(rankStatic(staticIndex, fixed).map((h) => ({ score: h.score - 5, r: h.r })));
+  }
+  const seen = new Set();
+  return hits.sort((a, b) => b.score - a.score || a.r.symbol.localeCompare(b.r.symbol, 'fa'))
+    .filter((h) => !seen.has(h.r.file) && seen.add(h.r.file)).slice(0, 8)
+    .map((h) => ({ symbol: h.r.symbol, name: h.r.name, sector: h.r.sector, file: h.r.file }));
+}
+async function api(path) {
+  if (!STATIC) { const r = await fetch(path); return { ok: r.ok, data: await r.json() }; }
+  const url = new URL(path, location.origin), q = url.searchParams.get('q') || '', profile = url.searchParams.get('profile') || 'balanced';
+  if (!['balanced', 'value', 'momentum'].includes(profile)) return { ok: false, data: { error: 'unknown profile' } };
+  const get = async (file) => { const r = await fetch(file); return { ok: r.ok, data: r.ok ? await r.json() : { error: 'not found' } }; };
+  if (url.pathname === '/api/meta') return get('data/meta.json');
+  if (url.pathname === '/api/market') return get(`data/market-${profile}.json`);
+  if (!q.trim()) return { ok: false, data: { error: 'q is required' } };
+  const results = await staticSearch(q);
+  if (url.pathname === '/api/search') return { ok: true, data: results };
+  if (!results.length) return { ok: true, data: { found: false } };
+  return get(`data/dossier/${results[0].file}-${profile}.json`);
+}
+
 function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
 function fmt(value, kind) {
   if (value == null) return '—';
@@ -48,7 +110,7 @@ $('theme').addEventListener('click', () => {
   localStorage.setItem('v4i-theme', document.documentElement.dataset.theme);
 });
 
-fetch('/api/meta').then((r) => r.json()).then((m) => { $('demo').hidden = !m.demo; }).catch(() => {});
+api('/api/meta').then((r) => { $('demo').hidden = !r.data.demo; }).catch(() => {});
 
 // Search with suggestions and keyboard navigation.
 const input = $('q'), list = $('suggestions');
@@ -77,8 +139,8 @@ input.addEventListener('input', () => {
   timer = setTimeout(async () => {
     const mine = ++seq;
     try {
-      const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-      if (mine === seq) renderSuggestions(r.ok ? await r.json() : []);
+      const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      if (mine === seq) renderSuggestions(r.ok ? r.data : []);
     } catch { $('status').textContent = 'ارتباط با سرور برقرار نشد.'; }
   }, 180);
 });
@@ -94,8 +156,8 @@ $('profile').addEventListener('change', route);
 async function load(query) {
   $('status').textContent = 'در حال بارگذاری…';
   try {
-    const r = await fetch(`/api/dossier?q=${encodeURIComponent(query)}&profile=${$('profile').value}`);
-    const data = await r.json();
+    const r = await api(`/api/dossier?q=${encodeURIComponent(query)}&profile=${$('profile').value}`);
+    const data = r.data;
     if (!r.ok || !data.found) { $('dossier').hidden = true; $('status').textContent = data.error || 'نمادی با این نام پیدا نشد.'; return; }
     render(data); $('status').textContent = '';
   } catch { $('status').textContent = 'ارتباط با سرور برقرار نشد.'; }
@@ -202,8 +264,8 @@ function route() {
 async function loadMarket() {
   $('status').textContent = 'در حال بارگذاری بازار…';
   try {
-    const r = await fetch(`/api/market?profile=${$('profile').value}`);
-    market = await r.json();
+    const r = await api(`/api/market?profile=${$('profile').value}`);
+    market = r.data;
     if (!r.ok) throw new Error(market.error);
     $('status').textContent = '';
     renderMarket();

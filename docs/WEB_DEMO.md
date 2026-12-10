@@ -25,5 +25,13 @@ Safety: the database is opened read-only per request, the server binds to `127.0
 length-limited and not logged, all server text is inserted with `textContent`, and a strict Content Security
 Policy allows only same-origin scripts and styles. A demo banner is shown whenever the price source is `demo`.
 
+## Static site on GitHub Pages
+
+`python -m v4invest.static_site --db data/demo.sqlite3 --out dist` exports the same UI with precomputed JSON
+(market per profile, a dossier per instrument and profile, a search index); search runs in the browser with the
+same Persian normalization, typo and keyboard-layout handling. The `Pages` workflow rebuilds the fictional demo and
+deploys it on every push to `main` that touches `v4invest/` or `web/`. Pages must be enabled once in
+**Settings → Pages → Source: GitHub Actions**. Only publish databases whose contents may be redistributed.
+
 Not a production site: no accounts, TLS, rate limiting or caching. Publishing it needs the owner's decision on
 hosting (see the reachability notes in `SOURCE_QUALIFICATION.md`).
