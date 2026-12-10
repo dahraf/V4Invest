@@ -1,9 +1,12 @@
 """Experimental read-only public-data adapters. Live availability is not certified."""
 import json
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 MAX_BYTES = 32 * 1024 * 1024
+REGISTRY = Path(__file__).resolve().parent.parent / 'config' / 'sources.json'
+ADMISSION = {'enabled': True, 'access_terms_verified': True}
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -32,7 +35,19 @@ def parse_response(body: bytes, expected_key: str) -> dict:
     return result
 
 
-def fetch(source: str, symbol: str = '') -> tuple[str, dict]:
+def require_admitted(source: str, registry: Path = REGISTRY) -> None:
+    """Refuse network collection unless the registry records an enabled, rights-reviewed source."""
+    entries = json.loads(registry.read_text(encoding='utf-8')).get('sources', [])
+    entry = next((e for e in entries if isinstance(e, dict) and e.get('id') == source), None)
+    if entry is None:
+        raise ValueError(f'{source} is not in the source registry')
+    missing = [k for k, v in ADMISSION.items() if entry.get(k) is not v]
+    if missing:
+        raise ValueError(f'{source} is not admitted for collection ({", ".join(missing)} not true in {registry.name})')
+
+
+def fetch(source: str, symbol: str = '', registry: Path = REGISTRY) -> tuple[str, dict]:
+    require_admitted(source, registry)
     url, key = endpoint(source, symbol)
     request = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'V4Invest/0.1 (research; read-only)'})
     with build_opener(NoRedirect()).open(request, timeout=20) as response:

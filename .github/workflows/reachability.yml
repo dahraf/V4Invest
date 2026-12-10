@@ -1,0 +1,22 @@
+name: Source reachability
+
+# One request per host to see whether GitHub-hosted runners can reach Iranian sources.
+# Records HTTP status and timing only; no response body is stored or uploaded.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe public landing pages (one request each)
+        run: |
+          echo "runner public IP country: $(curl -s -m 10 https://ipinfo.io/country || echo unknown)"
+          for url in https://www.tsetmc.com/ https://cdn.tsetmc.com/ https://codal.ir/ https://search.codal.ir/ https://www.tse.ir/ https://www.ifb.ir/; do
+            result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
+            echo "$url -> ${result:-failed}"
+          done

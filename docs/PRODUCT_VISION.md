@@ -5,7 +5,7 @@
 ## Settled direction
 
 - Iran-first, with no obligation to expand globally. Keep market, currency, calendar and instrument abstractions extensible.
-- Public code repository; open-source/community-oriented development, subject to explicit license selection. Do not publish private data or unlicensed datasets.
+- Public code repository; open-source/community-oriented development, code licensed under Apache-2.0 (data is not covered by the code license). Do not publish private data or unlicensed datasets.
 - Reuse first: adopt reliable, permitted, maintained libraries and connectors instead of rebuilding standard capabilities. Prefer free/open-source options. Build the differentiating integration and intelligence layer ourselves.
 - Search-first and research-first UX; Persian RTL, English LTR, local financial conventions and accessibility. Professional research workspaces, not a generic financial dashboard or signal feed.
 - No live order execution in scope. Research outputs must be explainable, traceable and explicit about uncertainty.
@@ -19,9 +19,9 @@ Individual long-term investors: discover quality businesses, compare valuation, 
 | Capability | Value | Delivery status |
 |---|---|---|
 | V4Data | Collect, normalize, version and reconcile financial information | Experimental raw snapshot foundation only |
-| V4Search | Symbol/company search, Persian aliases, filings, natural-language discovery | Planned |
+| V4Search | Symbol/company search, Persian aliases, filings, natural-language discovery | Offline symbol/name search and dossier implemented; filings and natural language planned |
 | V4Verify | Evidence links, claim evaluation, conflicting-source detection | Planned |
-| V4Score | Separate quality, valuation, growth, risk, liquidity and confidence metrics | Planned |
+| V4Score | Separate quality, valuation, growth, risk, liquidity and confidence metrics | v4score-0.1 implemented offline; not validated against outcomes |
 | V4Intel | Opportunity Radar, Investment Thesis, market relationships and scenarios | Planned |
 | Research workspace | Company timelines, comparisons, watchlists and private portfolio analysis | Planned |
 | Analyst intelligence | Timestamped forecasts and verified historical outcomes | Planned |

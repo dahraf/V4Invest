@@ -17,9 +17,25 @@ CREATE TABLE IF NOT EXISTS observations (
 CREATE INDEX IF NOT EXISTS observations_snapshot_idx ON observations(snapshot_id);
 '''
 
+def migrate(db: sqlite3.Connection, component: str, steps: list[str]) -> int:
+    """Apply additive, ordered schema steps once per component; refuse newer databases."""
+    db.execute('CREATE TABLE IF NOT EXISTS schema_versions (component TEXT PRIMARY KEY, version INTEGER NOT NULL)')
+    row = db.execute('SELECT version FROM schema_versions WHERE component=?', (component,)).fetchone()
+    current = row[0] if row else 0
+    if current > len(steps):
+        raise ValueError(f'{component} schema v{current} is newer than this code (v{len(steps)})')
+    for number, script in enumerate(steps[current:], start=current + 1):
+        with db:
+            for statement in filter(str.strip, script.split(';')):
+                db.execute(statement)
+            db.execute('INSERT INTO schema_versions(component,version) VALUES(?,?) '
+                       'ON CONFLICT(component) DO UPDATE SET version=excluded.version', (component, number))
+    return len(steps)
+
+
 def initialize(db: sqlite3.Connection) -> None:
     db.execute('PRAGMA foreign_keys = ON')
-    db.executescript(SCHEMA)
+    migrate(db, 'store', [SCHEMA])
 
 def save_snapshot(db: sqlite3.Connection, source_id: str, source_url: str, payload: object, retrieved_at: str) -> int:
     if not source_id.strip() or not source_url.strip():

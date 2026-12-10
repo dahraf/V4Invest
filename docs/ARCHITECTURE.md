@@ -65,4 +65,4 @@ Use deterministic code for financial math and filtering. Use models for query in
 
 ## Architecture decisions pending evidence
 
-License selection; deployment geography after network reachability tests; operational database and search engine after measured scale; permitted data providers and redistribution rights; model provider and cost ceilings. No server purchase, service subscription, or global rollout is implied.
+Deployment geography after network reachability tests; operational database and search engine after measured scale; permitted data providers and redistribution rights; model provider and cost ceilings. No server purchase, service subscription, or global rollout is implied.

@@ -6,11 +6,13 @@ An evidence-first investment search and discovery engine for Iran's capital mark
 
 ## Status — foundation prototype
 
-This is the public repository `dahraf/V4Invest`. The open-source license remains to be selected by the owner. This is not a production service.
+This is the public repository `dahraf/V4Invest`. The code is licensed under [Apache-2.0](LICENSE) (owner decision, 2026-12-10). The license covers code only; provider data keeps its own terms. This is not a production service.
 
-Implemented in the foundation: local SQLite snapshot storage, deduplication, observation history, JSON import, experimental read-only TSETMC and Codal adapters, and offline tests. The source registry contains research candidates, not certified providers. An offline Persian instrument catalog is also implemented for explicitly normalized imports; see [offline catalog](docs/OFFLINE_CATALOG.md). Live collection, source rights, market-wide coverage, financial scoring, and AI are not yet validated or implemented. No real portfolio or market observations are bundled.
+Implemented in the foundation: local SQLite snapshot storage, deduplication, observation history, JSON import, experimental read-only TSETMC and Codal adapters, and offline tests. The source registry contains research candidates, not certified providers. An offline Persian instrument catalog is also implemented for explicitly normalized imports; see [offline catalog](docs/OFFLINE_CATALOG.md). An offline daily price contract (exact decimals, explicit currency and adjustment, revision history, freshness states) is implemented for the same kind of imports; see [price contract](docs/PRICE_CONTRACT.md). A Tehran market calendar (Jalali dates, imported holidays and closures) and corporate actions with derived back-adjusted prices are implemented offline; see [market calendar](docs/MARKET_CALENDAR.md). Offline search (Persian, typo and keyboard-layout tolerant), a per-instrument dossier, financial facts, individual/institutional flows and a transparent V4Score with buy/hold/sell *candidate* stances are implemented over imported data; see [search and scoring](docs/SEARCH_AND_SCORING.md). Scores are not validated and are not investment advice. Live collection, source rights, market-wide coverage, financial scoring, and AI are not yet validated or implemented. No real portfolio or market observations are bundled.
 
 ## Local development (Python 3.11+, standard library)
+
+The same offline tests run in GitHub Actions on every pull request (Python 3.11 and 3.13). Schema changes are applied as ordered, additive steps recorded in a `schema_versions` table; a database written by newer code is refused rather than silently downgraded.
 
 ```sh
 python -m unittest discover -s tests -v
@@ -18,7 +20,7 @@ python -m v4invest init
 python -m v4invest status
 ```
 
-Experimental collection is opt-in, and must only be used after access and use conditions are reviewed. These endpoints are not guaranteed supported APIs. Codal currently retrieves the first search page, not financial statements. TSETMC retrieves a market-watch snapshot. Neither collector is certified for scheduling.
+Experimental collection is opt-in and is refused unless the source's entry in `config/sources.json` has both `enabled` and `access_terms_verified` set to `true`; no source is admitted today. These endpoints are not guaranteed supported APIs. Codal currently retrieves the first search page, not financial statements. TSETMC retrieves a market-watch snapshot. Neither collector is certified for scheduling.
 
 ```sh
 # After source access approval and a controlled integration check:
@@ -42,6 +44,10 @@ python -m v4invest import-json source.json --source example --url https://exampl
 - [Development instructions](AGENTS.md)
 - [Candidate registry](config/sources.json)
 - [Offline catalog](docs/OFFLINE_CATALOG.md)
+- [Daily price contract](docs/PRICE_CONTRACT.md)
+- [Market calendar and corporate actions](docs/MARKET_CALENDAR.md)
+- [Search, dossier and V4Score](docs/SEARCH_AND_SCORING.md)
+- [Data coverage plan](docs/DATA_COVERAGE.md)
 - [Source qualification](docs/SOURCE_QUALIFICATION.md)
 - [Continuous intelligence](docs/CONTINUOUS_INTELLIGENCE.md)
 - [Technology discovery](docs/TECHNOLOGY_DISCOVERY.md)
