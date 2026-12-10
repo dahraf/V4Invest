@@ -110,7 +110,19 @@ $('theme').addEventListener('click', () => {
   localStorage.setItem('v4i-theme', document.documentElement.dataset.theme);
 });
 
-api('/api/meta').then((r) => { $('demo').hidden = !r.data.demo; }).catch(() => {});
+const SOURCE_NAME = { brsapi: 'BrsApi.ir (برگرفته از TSETMC)' };
+api('/api/meta').then((r) => {
+  const m = r.data; $('demo').hidden = !m.demo;
+  const c = m.coverage;
+  if (!m.demo && c && c.last_trade_date) {
+    const day = (t) => new Date(t).toLocaleDateString('fa-IR');
+    $('live').textContent = `داده‌ی واقعی بازار از ${SOURCE_NAME[m.price_source] || m.price_source} · آخرین روز معاملاتی: ${day(c.last_trade_date)}`
+      + ` · ${fa.format(c.trading_days)} روز معاملاتی از ${day(c.first_trade_date)} جمع شده است`
+      + (c.trading_days < 60 ? '؛ امتیاز روند و ریسک تا جمع شدن تاریخچه ناقص می‌ماند' : '')
+      + '. این سامانه ابزار تحقیق است، نه توصیه‌ی خرید یا فروش.';
+    $('live').hidden = false;
+  }
+}).catch(() => {});
 
 // Search with suggestions and keyboard navigation.
 const input = $('q'), list = $('suggestions');
@@ -192,7 +204,7 @@ function render(d) {
   const fill = (target, entries) => { $(target).replaceChildren(...(entries.length ? entries : ['—']).map((t) => el('li', t))); };
   fill('strengths', s ? s.strengths.map((t) => { const [k, v] = t.split(' '); return `${name(k)} (${fa.format(v)})`; }) : []);
   fill('weaknesses', s ? s.weaknesses.map((t) => { const [k, v] = t.split(' '); return `${name(k)} (${fa.format(v)})`; }) : []);
-  fill('reasons', s ? s.reasons.map((r) => REASON[r] || r) : []);
+  fill('reasons', s ? s.reasons.map((r) => REASON[r] || (r.startsWith('earnings yield from exchange-reported EPS') ? 'بازده سود از EPS گزارش‌شده در بورس حساب شده، نه از صورت‌های مالی حسابرسی‌شده' : r)) : []);
 
   const ft = $('fundamentals').tBodies[0]; ft.replaceChildren();
   Object.entries(FACT).forEach(([k, label]) => {
@@ -200,10 +212,20 @@ function render(d) {
     const value = fact ? (k === 'eps' || k === 'dps' || k === 'shares_outstanding' ? fa.format(Number(fact.value)) : fa.format(Math.round(Number(fact.value) / 1e9)) + ' میلیارد ریال') : '—';
     tr.append(el('td', label), el('td', value, 'num')); ft.append(tr);
   });
+  const q = d.quote;
+  if (q) {
+    const num = (v, f = fa) => (v == null ? '—' : f.format(Number(v)));
+    [['ارزش بازار (گزارش بورس)', q.market_value == null ? '—' : fa.format(Math.round(Number(q.market_value) / 1e9)) + ' میلیارد ریال'],
+      ['تعداد سهام (گزارش بورس)', num(q.shares)], ['EPS گزارش‌شده در بورس', num(q.reported_eps)],
+      ['P/E گزارش‌شده در بورس', num(q.reported_pe, fa1)], ['شناوری آزاد', q.free_float_pct == null ? '—' : num(q.free_float_pct, fa1) + '٪']]
+      .forEach(([label, value]) => { const tr = el('tr'); tr.append(el('td', label), el('td', value, 'num')); ft.append(tr); });
+  }
 
   const fl = $('flows'); fl.replaceChildren();
   if (d.flows) {
-    fl.append(el('dt', 'ورود پول حقیقی'), el('dd', fa.format(Math.round(Number(d.flows.individual_net_inflow) / 1e9)) + ' میلیارد ریال'),
+    fl.append(...(d.flows.individual_net_inflow != null
+      ? [el('dt', 'ورود پول حقیقی'), el('dd', fa.format(Math.round(Number(d.flows.individual_net_inflow) / 1e9)) + ' میلیارد ریال')]
+      : [el('dt', 'خالص خرید حقیقی (حجم)'), el('dd', fa.format(Number(d.flows.individual_net_volume)) + ' سهم')]),
       el('dt', 'سرانه خرید به فروش'), el('dd', d.flows.buyer_power == null ? '—' : fa1.format(Number(d.flows.buyer_power))),
       el('dt', 'تعداد روز'), el('dd', fa.format(d.flows.days)));
   } else fl.append(el('dt', 'داده‌ای ثبت نشده است'));

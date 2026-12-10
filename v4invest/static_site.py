@@ -15,10 +15,10 @@ from pathlib import Path
 
 from .catalog import normalize
 from .dossier import build
-from .market import overview
+from .market import coverage, overview
 from .prices import price_history
-from .scoring import PROFILES
-from .search import _candidates
+from .scoring import PROFILES, score_all
+from .search import _candidates, search
 
 WEB = Path(__file__).resolve().parent.parent / 'web'
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -43,8 +43,11 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
         '  <meta name="referrer" content="no-referrer">', 1)
     (out / 'index.html').write_text(html, encoding='utf-8')
     (out / '.nojekyll').write_text('', encoding='utf-8')
-    _write(out / 'data' / 'meta.json', {'demo': demo, 'profiles': list(PROFILES), 'price_source': price_source})
-    records = [r for r in _candidates(db, None) if r['source_id'] == price_source] or _candidates(db, None)
+    _write(out / 'data' / 'meta.json', {'demo': demo, 'profiles': list(PROFILES), 'price_source': price_source,
+                                        'coverage': coverage(db, price_source)})
+    scores = {p: score_all(db, price_source, profile=p, action_source=action_source) for p in PROFILES}
+    candidates = _candidates(db, None)
+    records = [r for r in candidates if r['source_id'] == price_source] or candidates
     index, files = [], 0
     for n, record in enumerate(sorted(records, key=lambda r: r['instrument_id'])):
         file = f'i{n}'
@@ -52,8 +55,10 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
                       'k_symbol': normalize(record['symbol']), 'k_isin': normalize(record.get('isin', '')) or None,
                       'k_names': [normalize(x) for x in [record['name'], *record.get('aliases', []),
                                                          *([record['name_en']] if record.get('name_en') else [])]]})
+        hits = search(db, record['symbol'], limit=5, candidates=candidates)
         for profile in PROFILES:
-            dossier = build(db, record['symbol'], price_source=price_source, action_source=action_source, profile=profile)
+            dossier = build(db, record['symbol'], price_source=price_source, action_source=action_source, profile=profile,
+                            scores=scores[profile], hits=hits)
             if dossier.get('found'):
                 history = price_history(db, price_source, dossier['instrument_id'])[-120:]
                 dossier['chart'] = [{'d': r['trade_date'], 'c': r['close']} for r in history if not r['conflict']]
@@ -62,7 +67,7 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     _write(out / 'data' / 'search.json', index)
     for profile in PROFILES:
         _write(out / 'data' / f'market-{profile}.json',
-               overview(db, price_source, action_source=action_source, profile=profile))
+               overview(db, price_source, action_source=action_source, profile=profile, scores=scores[profile]))
     return files
 
 

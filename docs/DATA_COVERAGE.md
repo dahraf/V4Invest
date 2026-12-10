@@ -30,3 +30,5 @@ Discovery catalog for further APIs: [APIs made in Iran](https://github.com/Hamed
 For each: pin one library version (or write a thin adapter on the documented endpoint), record terms,
 run one bounded probe from the chosen Iranian path, store a public-safe schema fingerprint and a
 synthetic fixture, then set `enabled` and `access_terms_verified` in the registry.
+
+**Live (2026-12-10):** prices, flows (by volume) and market-reported figures come from `brsapi`; see [LIVE_DATA](LIVE_DATA.md).
