@@ -11,7 +11,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - name: Probe public landing pages (one request each)
         run: |
@@ -26,23 +26,31 @@ jobs:
           python -m playwright install --with-deps chromium > /dev/null
           python - <<'PY'
           from playwright.sync_api import sync_playwright
-          urls = ["https://www.tsetmc.com/"]
+          pages = ["https://www.tsetmc.com/", "https://codal.ir/", "https://www.codal.ir/", "https://search.codal.ir/",
+                   "https://codal360.ir/", "https://www.fipiran.com/", "https://fund.fipiran.ir/", "https://rahavard365.com/",
+                   "https://www.sahamyab.com/", "https://tablokhani.com/", "https://brsapi.ir/", "https://www.tgju.org/",
+                   "https://www.bonbast.com/", "https://alanchand.com/", "https://api.nobitex.ir/v2/orderbook/USDTIRT",
+                   "https://www.ime.co.ir/", "https://www.boursenews.ir/", "https://www.tse.ir/", "https://ifb.ir/",
+                   "https://www.seo.ir/", "https://www.cbi.ir/", "https://www.isna.ir/"]
+          apis = ["https://cdn.tsetmc.com/api/MarketData/GetMarketOverview/1",
+                  "https://cdn.tsetmc.com/api/Codal/GetPreparedData/10",
+                  "https://cdn.tsetmc.com/api/ClientType/GetClientTypeAll"]
           with sync_playwright() as p:
               b = p.chromium.launch()
               ctx = b.new_context(locale="fa-IR")
-              for u in urls:
+              for u in pages:
                   page = ctx.new_page()
                   try:
-                      r = page.goto(u, timeout=25000, wait_until="domcontentloaded")
-                      print(f"browser {u} -> {r.status if r else 'no response'} title={page.title()[:60]!r}")
+                      r = page.goto(u, timeout=15000, wait_until="domcontentloaded")
+                      print(f"browser {u} -> {r.status if r else 'no response'} title={page.title()[:50]!r}")
                   except Exception as e:
-                      print(f"browser {u} -> error {type(e).__name__}: {str(e).splitlines()[0][:120]}")
+                      print(f"browser {u} -> error {str(e).splitlines()[0][:90]}")
                   page.close()
-              # One public JSON endpoint the TSETMC site itself calls (market overview).
-              page = ctx.new_page()
-              page.goto("https://www.tsetmc.com/", timeout=25000, wait_until="domcontentloaded")
-              r = page.request.get("https://cdn.tsetmc.com/api/MarketData/GetMarketOverview/1")
-              body = r.text()
-              print(f"browser api -> {r.status} type={r.headers.get('content-type')} bytes={len(body)} starts={body[:40]!r}")
+              for u in apis:
+                  try:
+                      r = ctx.request.get(u, timeout=15000)
+                      print(f"api {u} -> {r.status} type={r.headers.get('content-type')} bytes={len(r.body())}")
+                  except Exception as e:
+                      print(f"api {u} -> error {str(e).splitlines()[0][:90]}")
               b.close()
           PY
