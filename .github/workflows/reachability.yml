@@ -16,7 +16,7 @@ jobs:
       - name: Probe public landing pages (one request each)
         run: |
           echo "runner public IP country: $(curl -s -m 10 https://ipinfo.io/country || echo unknown)"
-          for url in https://www.tsetmc.com/ https://cdn.tsetmc.com/ https://codal.ir/ https://search.codal.ir/ https://www.tse.ir/ https://www.ifb.ir/; do
+          for url in https://www.tsetmc.com/; do
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
@@ -26,8 +26,7 @@ jobs:
           python -m playwright install --with-deps chromium > /dev/null
           python - <<'PY'
           from playwright.sync_api import sync_playwright
-          urls = ["https://www.tsetmc.com/", "https://cdn.tsetmc.com/", "https://codal.ir/",
-                  "https://search.codal.ir/", "https://www.tse.ir/", "https://www.ifb.ir/"]
+          urls = ["https://www.tsetmc.com/"]
           with sync_playwright() as p:
               b = p.chromium.launch()
               ctx = b.new_context(locale="fa-IR")
@@ -35,9 +34,15 @@ jobs:
                   page = ctx.new_page()
                   try:
                       r = page.goto(u, timeout=25000, wait_until="domcontentloaded")
-                      print(f"browser {u} -> {r.status if r else 'no response'} title_len={len(page.title())}")
+                      print(f"browser {u} -> {r.status if r else 'no response'} title={page.title()[:60]!r}")
                   except Exception as e:
                       print(f"browser {u} -> error {type(e).__name__}: {str(e).splitlines()[0][:120]}")
                   page.close()
+              # One public JSON endpoint the TSETMC site itself calls (market overview).
+              page = ctx.new_page()
+              page.goto("https://www.tsetmc.com/", timeout=25000, wait_until="domcontentloaded")
+              r = page.request.get("https://cdn.tsetmc.com/api/MarketData/GetMarketOverview/1")
+              body = r.text()
+              print(f"browser api -> {r.status} type={r.headers.get('content-type')} bytes={len(body)} starts={body[:40]!r}")
               b.close()
           PY
