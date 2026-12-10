@@ -1,0 +1,117 @@
+import gzip
+import json
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from v4invest import brsapi
+from v4invest.flows import flow_history, flow_summary
+from v4invest.market import coverage, overview
+from v4invest.market_calendar import gregorian_to_jalali
+from v4invest.prices import price_history
+from v4invest.quotes import latest_quote
+
+OBSERVED = '2026-12-09T10:00:00+00:00'  # Wednesday 13:30 Tehran
+DAY = date(2026, 12, 9)
+
+
+def ltd(day: date) -> str:
+    y, m, d = gregorian_to_jalali(day)
+    return f'{y}-{m}-{d}'
+
+
+def row(symbol='نمونه۱', **extra):
+    base = {'l18': symbol, 'l30': f'شرکت {symbol}', 'm': 'بورس تهران', 'cs': 'گروه نمونه', 'ltd': ltd(DAY),
+            'pf': 1000, 'pmax': 1100, 'pmin': 950, 'pl': 1050, 'pc': 1040, 'py': 1000, 'tvol': 5000, 'tval': 5200000,
+            'tno': 40, 'mv': 1040000000, 'z': 1000000, 'eps': 120, 'pe': 8.67, 'ff': 25,
+            'tmin': 950, 'tmax': 1050, 'bvol': 100,
+            'Buy_I_Volume': 3000, 'Buy_N_Volume': 2000, 'Sell_I_Volume': 4000, 'Sell_N_Volume': 1000,
+            'Buy_CountI': 30, 'Buy_CountN': 2, 'Sell_CountI': 50, 'Sell_CountN': 1}
+    base.update(extra)
+    return base
+
+
+class NormalizeTest(unittest.TestCase):
+    def test_rows_split_into_contracts(self):
+        out = brsapi.normalize([row()], OBSERVED)
+        self.assertEqual(len(out['catalog']), 1)
+        price = out['prices'][0]
+        self.assertEqual(price['trade_date'], '2026-12-09')
+        self.assertEqual((price['open'], price['high'], price['low'], price['close'], price['last']),
+                         ('1000', '1100', '950', '1040', '1050'))
+        self.assertEqual(price['instrument_id'], 'brs:نمونه۱')
+        self.assertEqual(out['flows'][0]['individual_buy_volume'], '3000')
+        self.assertEqual(out['quotes'][0]['reported_pe'], '8.67')
+
+    def test_wrapped_response_and_string_numbers(self):
+        out = brsapi.normalize({'data': [row(pc='1,040', tvol='5000')]}, OBSERVED)
+        self.assertEqual(out['prices'][0]['close'], '1040')
+
+    def test_close_outside_range_keeps_close_drops_range(self):
+        out = brsapi.normalize([row(pc=1200)], OBSERVED)
+        self.assertEqual(out['prices'][0]['close'], '1200')
+        self.assertIsNone(out['prices'][0]['high'])
+        self.assertEqual(out['skipped']['range_dropped'], 1)
+
+    def test_missing_close_future_date_and_bad_flows_are_left_out(self):
+        out = brsapi.normalize([row('الف', pc=0), row('ب', ltd=ltd(date(2026, 12, 12))),
+                                row('ج', Sell_I_Volume=1)], OBSERVED)
+        self.assertEqual(out['skipped']['no_close'], 1)
+        self.assertEqual(out['skipped']['future_date'], 1)
+        self.assertEqual(out['skipped']['flows_unbalanced'], 1)
+        self.assertEqual([p['instrument_id'] for p in out['prices']], ['brs:ج'])
+
+    def test_zero_is_missing_not_zero(self):
+        out = brsapi.normalize([row(pf=0, mv=0)], OBSERVED)
+        self.assertIsNone(out['prices'][0]['open'])
+        self.assertIsNone(out['quotes'][0]['market_value'])
+
+    def test_unexpected_shape_is_rejected(self):
+        for payload in ([], {'a': [], 'b': []}, 'x'):
+            with self.assertRaises(ValueError):
+                brsapi.normalize(payload, OBSERVED)
+
+
+class StoreTest(unittest.TestCase):
+    def test_store_skips_days_without_trades_and_rebuilds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / 'brsapi'
+            old = [row(ltd=ltd(date(2026, 12, 8)))]
+            self.assertIsNone(brsapi.write_day(store, old, OBSERVED))
+            first = brsapi.write_day(store, [row(), row('دوم', pc=2000, pf=2000, pl=2000, pmax=2000, pmin=2000)],
+                                     '2026-12-08T10:00:00+00:00')
+            self.assertIsNone(first)  # observed on the 8th but trades dated the 9th are in the future
+            path = brsapi.write_day(store, [row(), row('دوم', pc=2000, pf=2000, pl=2000, pmax=2000, pmin=2000)], OBSERVED)
+            self.assertEqual(path.name, '2026-12-09.json.gz')
+            with gzip.open(path, 'rt', encoding='utf-8') as handle:
+                saved = json.load(handle)
+            self.assertNotIn('key', json.dumps(saved))
+            brsapi.write_day(store, [row(ltd=ltd(date(2026, 12, 10)), pc=1100, pl=1100)], '2026-12-10T10:00:00+00:00')
+            db = sqlite3.connect(':memory:')
+            totals = brsapi.build(store, db)
+            self.assertEqual(totals['days'], 2)
+            history = price_history(db, 'brsapi', 'brs:نمونه۱')
+            self.assertEqual([r['close'] for r in history], ['1040', '1100'])
+            self.assertEqual(coverage(db, 'brsapi')['trading_days'], 2)
+            self.assertEqual(latest_quote(db, 'brs:نمونه۱')['trade_date'], '2026-12-10')
+            summary = flow_summary(flow_history(db, 'brs:نمونه۱'))
+            self.assertEqual(summary['basis'], 'volume')
+            self.assertIsNone(summary['individual_net_inflow'])
+            self.assertEqual(summary['individual_net_volume'], '-2000')
+            market = overview(db, 'brsapi', as_of='2026-12-10T12:00:00+00:00')
+            self.assertEqual(market['rows'][0]['symbol'], 'دوم')  # largest market cap first
+            top = next(r for r in market['rows'] if r['symbol'] == 'نمونه۱')
+            self.assertEqual(top['market_cap'], str(1100 * 1000000))
+            self.assertAlmostEqual(top['change_1d'], 1100 / 1040 - 1)
+
+
+class FetchTest(unittest.TestCase):
+    def test_collection_refused_without_admission_or_key(self):
+        with self.assertRaises(ValueError):
+            brsapi.fetch('')
+
+
+if __name__ == '__main__':
+    unittest.main()

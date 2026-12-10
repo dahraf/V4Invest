@@ -1,0 +1,69 @@
+name: Collect market data
+
+# Once per trading day after the close: one BrsApi request for all symbols, stored as a gzip file
+# on the `data` branch (history grows one day at a time), then the site is rebuilt.
+# Needs the BRSAPI_KEY repository secret. Days without trades (holidays) store nothing.
+on:
+  schedule:
+    - cron: '15 10 * * 0,1,2,3,6'  # 13:45 Tehran, Saturday to Wednesday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      stored: ${{ steps.save.outputs.stored }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Open the data branch
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch --depth=1 origin data
+            git worktree add -B data store FETCH_HEAD
+          else
+            git worktree add --orphan -b data store
+            printf '%s\n' '# V4Invest collected data' '' \
+              'One gzip file per trading day under brsapi/: the raw BrsApi.ir response (TSETMC data) and the' \
+              'time it was observed. Written only by the Collect market data workflow. No credentials are stored.' \
+              > store/README.md
+          fi
+      - name: Collect today's snapshot
+        env:
+          BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
+        run: python -m v4invest.brsapi collect --out store/brsapi
+      - id: save
+        name: Commit the new day
+        working-directory: store
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'stored=false' >> "$GITHUB_OUTPUT"
+          else
+            git commit -q -m "data: BrsApi snapshot $(TZ=Asia/Tehran date +%F)"
+            git push -q origin data
+            echo 'stored=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    needs: collect
+    if: needs.collect.outputs.stored == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
