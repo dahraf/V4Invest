@@ -5,7 +5,7 @@
 ## Settled direction
 
 - Iran-first, with no obligation to expand globally. Keep market, currency, calendar and instrument abstractions extensible.
-- Public code repository; open-source/community-oriented development, subject to explicit license selection. Do not publish private data or unlicensed datasets.
+- Public code repository; open-source/community-oriented development, code licensed under Apache-2.0 (data is not covered by the code license). Do not publish private data or unlicensed datasets.
 - Reuse first: adopt reliable, permitted, maintained libraries and connectors instead of rebuilding standard capabilities. Prefer free/open-source options. Build the differentiating integration and intelligence layer ourselves.
 - Search-first and research-first UX; Persian RTL, English LTR, local financial conventions and accessibility. Professional research workspaces, not a generic financial dashboard or signal feed.
 - No live order execution in scope. Research outputs must be explainable, traceable and explicit about uncertainty.

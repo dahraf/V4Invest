@@ -1,6 +1,6 @@
 # Roadmap and delivery gates
 
-No calendar estimates or feature completion claims without evidence. The public repository is initialized; license selection is pending. Existing prototype has raw snapshots and experimental request adapters; no real market database or UI.
+No calendar estimates or feature completion claims without evidence. The public repository is initialized; the code is licensed under Apache-2.0 (owner decision, 2026-12-10). Existing prototype has raw snapshots and experimental request adapters; no real market database or UI.
 
 | Phase | Deliverable | Release gate |
 |---|---|---|

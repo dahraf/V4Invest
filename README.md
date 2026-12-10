@@ -6,7 +6,7 @@ An evidence-first investment search and discovery engine for Iran's capital mark
 
 ## Status — foundation prototype
 
-This is the public repository `dahraf/V4Invest`. The open-source license remains to be selected by the owner. This is not a production service.
+This is the public repository `dahraf/V4Invest`. The code is licensed under [Apache-2.0](LICENSE) (owner decision, 2026-12-10). The license covers code only; provider data keeps its own terms. This is not a production service.
 
 Implemented in the foundation: local SQLite snapshot storage, deduplication, observation history, JSON import, experimental read-only TSETMC and Codal adapters, and offline tests. The source registry contains research candidates, not certified providers. An offline Persian instrument catalog is also implemented for explicitly normalized imports; see [offline catalog](docs/OFFLINE_CATALOG.md). An offline daily price contract (exact decimals, explicit currency and adjustment, revision history, freshness states) is implemented for the same kind of imports; see [price contract](docs/PRICE_CONTRACT.md). Live collection, source rights, market-wide coverage, financial scoring, and AI are not yet validated or implemented. No real portfolio or market observations are bundled.
 
