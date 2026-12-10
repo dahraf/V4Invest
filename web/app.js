@@ -69,7 +69,7 @@ function highlight(i) {
   [...list.children].forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
   active = i; input.setAttribute('aria-activedescendant', i >= 0 ? `opt-${i}` : '');
 }
-function choose(i) { const r = items[i]; if (!r) return; input.value = r.symbol; closeList(); load(r.symbol); }
+function choose(i) { const r = items[i]; if (!r) return; input.value = ''; closeList(); go(r.symbol); }
 input.addEventListener('input', () => {
   clearTimeout(timer);
   const q = input.value.trim();
@@ -85,11 +85,11 @@ input.addEventListener('input', () => {
 input.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); list.hidden = false; highlight((active + 1) % items.length); }
   else if (e.key === 'ArrowUp' && items.length) { e.preventDefault(); highlight((active - 1 + items.length) % items.length); }
-  else if (e.key === 'Enter') { e.preventDefault(); if (active >= 0) choose(active); else if (input.value.trim()) { closeList(); load(input.value.trim()); } }
+  else if (e.key === 'Enter') { e.preventDefault(); if (active >= 0) choose(active); else if (input.value.trim()) { closeList(); go(input.value.trim()); input.value = ''; } }
   else if (e.key === 'Escape') closeList();
 });
 input.addEventListener('blur', () => setTimeout(closeList, 100));
-$('profile').addEventListener('change', () => { if ($('d-symbol').textContent) load($('d-symbol').textContent); });
+$('profile').addEventListener('change', route);
 
 async function load(query) {
   $('status').textContent = 'در حال بارگذاری…';
@@ -98,7 +98,6 @@ async function load(query) {
     const data = await r.json();
     if (!r.ok || !data.found) { $('dossier').hidden = true; $('status').textContent = data.error || 'نمادی با این نام پیدا نشد.'; return; }
     render(data); $('status').textContent = '';
-    history.replaceState(null, '', `?q=${encodeURIComponent(data.identity.symbol)}`);
   } catch { $('status').textContent = 'ارتباط با سرور برقرار نشد.'; }
 }
 
@@ -177,5 +176,138 @@ function chart(points) {
   box.style.direction = 'ltr';
 }
 
-const initial = new URLSearchParams(location.search).get('q');
-if (initial) { input.value = initial; load(initial); }
+// ---- Market overview -------------------------------------------------------------------
+const WATCH_KEY = 'v4i-watch';
+const watch = new Set(JSON.parse(localStorage.getItem(WATCH_KEY) || '[]'));
+let market = null, sortKey = 'rank', sortDir = 1, filter = 'all';
+const compact = new Intl.NumberFormat('fa-IR', { notation: 'compact', maximumFractionDigits: 1 });
+const signed = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + pct.format(v));
+const tone = (v) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'down');
+
+function go(symbol) { location.hash = `#/s/${encodeURIComponent(symbol)}`; }
+
+function route() {
+  const m = location.hash.match(/^#\/s\/(.+)$/);
+  if (m) {
+    const symbol = decodeURIComponent(m[1]);
+    $('market').hidden = true; $('nav-sep').hidden = false; $('nav-current').textContent = symbol;
+    load(symbol);
+  } else {
+    $('dossier').hidden = true; $('nav-sep').hidden = true; $('nav-current').textContent = '';
+    $('market').hidden = false; loadMarket();
+  }
+  window.scrollTo(0, 0);
+}
+
+async function loadMarket() {
+  $('status').textContent = 'در حال بارگذاری بازار…';
+  try {
+    const r = await fetch(`/api/market?profile=${$('profile').value}`);
+    market = await r.json();
+    if (!r.ok) throw new Error(market.error);
+    $('status').textContent = '';
+    renderMarket();
+  } catch { $('status').textContent = 'بارگذاری بازار ممکن نشد.'; }
+}
+
+function stat(label, value, cls) { const d = el('div', null, 'stat'); d.append(el('span', label), el('strong', value, cls)); return d; }
+function moverList(target, rows, key) {
+  $(target).replaceChildren(...rows.map((r) => {
+    const li = el('li'); li.tabIndex = 0;
+    const v = key === 'value' ? compact.format(Number(r.value)) : signed(r.change_1d);
+    li.append(el('strong', r.symbol), el('span', v, key === 'value' ? 'muted' : tone(r.change_1d)));
+    li.addEventListener('click', () => go(r.symbol));
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(r.symbol); });
+    return li;
+  }));
+}
+function heatColor(v) {
+  if (v == null) return '#7b8794';
+  const t = Math.min(1, Math.abs(v) / 0.03);
+  return v >= 0 ? `hsl(152 55% ${44 - t * 16}%)` : `hsl(4 62% ${52 - t * 14}%)`;
+}
+function sparkline(values) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), line = document.createElementNS(ns, 'polyline');
+  const nums = values.map(Number), min = Math.min(...nums), max = Math.max(...nums);
+  svg.setAttribute('viewBox', '0 0 100 30'); svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('class', `spark ${nums[nums.length - 1] >= nums[0] ? 'up' : 'down'}`); svg.setAttribute('aria-hidden', 'true');
+  line.setAttribute('points', nums.map((v, i) => `${(i / Math.max(1, nums.length - 1)) * 100},${28 - ((v - min) / (max - min || 1)) * 26}`).join(' '));
+  svg.append(line); return svg;
+}
+
+function renderMarket() {
+  const s = market.summary;
+  $('stats').replaceChildren(
+    stat('ارزش کل بازار (ریال)', s.market_cap ? compact.format(Number(s.market_cap)) : '—'),
+    stat('ارزش معاملات روز (ریال)', s.value ? compact.format(Number(s.value)) : '—'),
+    stat('مثبت / منفی', `${fa.format(s.advancers)} / ${fa.format(s.decliners)}`),
+    stat('کاندید خرید / فروش', `${fa.format(s.buy_candidates)} / ${fa.format(s.sell_candidates)}`),
+    stat('آخرین روز معاملاتی', s.last_trade_date ? new Date(s.last_trade_date).toLocaleDateString('fa-IR') : '—'));
+  moverList('gainers', market.gainers, 'change'); moverList('losers', market.losers, 'change'); moverList('traded', market.most_traded, 'value');
+  const total = market.sectors.reduce((t, sec) => t + Number(sec.market_cap), 0);
+  $('heatmap').replaceChildren(...market.sectors.map((sec) => {
+    const b = el('button', null, 'tile'); b.type = 'button'; b.style.background = heatColor(sec.change_1d);
+    const share = total ? Number(sec.market_cap) / total : 0; b.style.flexBasis = `max(110px, ${(share * 240).toFixed(1)}%)`; b.style.minHeight = `${64 + Math.round(share * 160)}px`;
+    b.append(el('strong', sec.sector), el('span', signed(sec.change_1d)), el('small', `${fa.format(sec.count)} نماد`));
+    b.setAttribute('aria-label', `${sec.sector}، تغییر ${signed(sec.change_1d)}، ${fa.format(sec.count)} نماد`);
+    b.addEventListener('click', () => { $('sector').value = sec.sector; renderTable(); $('market-table').scrollIntoView({ behavior: 'smooth' }); });
+    return b;
+  }));
+  const select = $('sector'), current = select.value;
+  select.replaceChildren(el('option', 'همه‌ی صنایع'), ...market.sectors.map((sec) => { const o = el('option', sec.sector); o.value = sec.sector; return o; }));
+  select.firstChild.value = ''; select.value = current;
+  renderTable();
+}
+
+function renderTable() {
+  const sector = $('sector').value;
+  let rows = market.rows.filter((r) => (!sector || r.sector === sector)
+    && (filter === 'all' || (filter === 'watch' ? watch.has(r.symbol) : r.stance === filter)));
+  rows = rows.slice().sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'string' && isNaN(Number(x)) ? x.localeCompare(y, 'fa') : Number(x) - Number(y)) * sortDir;
+  });
+  document.querySelectorAll('#market-table th[data-sort]').forEach((th) => {
+    th.setAttribute('aria-sort', th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
+  });
+  const body = $('market-table').tBodies[0];
+  if (!rows.length) { const tr = el('tr'), td = el('td', filter === 'watch' ? 'واچ‌لیست خالی است؛ با ستاره اضافه کنید.' : 'موردی نیست.'); td.colSpan = 12; tr.append(td); body.replaceChildren(tr); return; }
+  body.replaceChildren(...rows.map((r) => {
+    const tr = el('tr'); tr.tabIndex = 0;
+    const star = el('button', '★', 'star'); star.type = 'button';
+    star.setAttribute('aria-pressed', String(watch.has(r.symbol))); star.setAttribute('aria-label', `واچ‌لیست ${r.symbol}`);
+    star.addEventListener('click', (e) => {
+      e.stopPropagation(); watch.has(r.symbol) ? watch.delete(r.symbol) : watch.add(r.symbol);
+      localStorage.setItem(WATCH_KEY, JSON.stringify([...watch])); renderTable();
+    });
+    const sym = el('td', null, 'sym'); sym.append(el('strong', r.symbol), el('span', r.name || ''));
+    const scoreCell = el('td'); scoreCell.append(el('span', `${STANCE[r.stance]}${r.composite != null ? ' · ' + fa.format(Math.round(r.composite)) : ''}`, `badge ${r.stance}`));
+    const sparkCell = el('td'); if (r.spark.length > 1) sparkCell.append(sparkline(r.spark));
+    const cell = (text, cls) => el('td', text, `num ${cls || ''}`);
+    const starCell = el('td'); starCell.append(star);
+    tr.append(starCell, cell(fa.format(r.rank)), sym, cell(rial(r.price)),
+      cell(signed(r.change_1d), tone(r.change_1d)), cell(signed(r.change_7d), tone(r.change_7d)), cell(signed(r.change_30d), tone(r.change_30d)),
+      cell(r.market_cap ? compact.format(Number(r.market_cap)) : '—'), cell(r.value ? compact.format(Number(r.value)) : '—'),
+      cell(r.pe == null ? '—' : fa1.format(r.pe)), scoreCell, sparkCell);
+    tr.addEventListener('click', () => go(r.symbol));
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(r.symbol); });
+    return tr;
+  }));
+}
+
+document.querySelectorAll('#market-table th[data-sort]').forEach((th) => {
+  th.tabIndex = 0;
+  const sort = () => { const k = th.dataset.sort; sortDir = sortKey === k ? -sortDir : (['rank', 'symbol'].includes(k) ? 1 : -1); sortKey = k; renderTable(); };
+  th.addEventListener('click', sort); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') sort(); });
+});
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  filter = b.dataset.filter;
+  document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+  renderTable();
+}));
+$('sector').addEventListener('change', () => renderTable());
+window.addEventListener('hashchange', route);
+const legacy = new URLSearchParams(location.search).get('q');
+if (legacy) { history.replaceState(null, '', location.pathname + `#/s/${encodeURIComponent(legacy)}`); }
+route();

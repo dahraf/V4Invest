@@ -174,18 +174,40 @@ def _band(value: float, low: float, high: float) -> float:
     return min(1.0, max(0.0, (value - low) / (high - low)))
 
 
+def _universe(db, price_source, action_source, stamp):
+    universe = [r[0] for r in db.execute(
+        'SELECT DISTINCT instrument_id FROM price_observations WHERE source_id=? AND observed_at<=?',
+        (price_source, stamp))]
+    return {i: raw_metrics(db, price_source, i, action_source=action_source, as_of=stamp) for i in universe}
+
+
 def score(db: sqlite3.Connection, price_source: str, instrument_id: str, *, profile: str = 'balanced',
           action_source: str | None = None, as_of: str | None = None, freshness_days: int = 5,
           market: str | None = 'tehran', record: bool = False) -> dict:
     if profile not in PROFILES:
         raise ValueError(f'profile must be one of {", ".join(PROFILES)}')
     stamp = utc_stamp(as_of) if as_of else datetime.now(timezone.utc).isoformat()
-    universe = [r[0] for r in db.execute(
-        'SELECT DISTINCT instrument_id FROM price_observations WHERE source_id=? AND observed_at<=?',
-        (price_source, stamp))]
-    if instrument_id not in universe:
+    data = _universe(db, price_source, action_source, stamp)
+    return _evaluate(db, data, price_source, instrument_id, profile=profile, stamp=stamp,
+                     freshness_days=freshness_days, market=market, record=record)
+
+
+def score_all(db: sqlite3.Connection, price_source: str, *, profile: str = 'balanced',
+              action_source: str | None = None, as_of: str | None = None, freshness_days: int = 5,
+              market: str | None = 'tehran') -> dict[str, dict]:
+    """Score every instrument of a price source in one pass (metrics are computed once)."""
+    if profile not in PROFILES:
+        raise ValueError(f'profile must be one of {", ".join(PROFILES)}')
+    stamp = utc_stamp(as_of) if as_of else datetime.now(timezone.utc).isoformat()
+    data = _universe(db, price_source, action_source, stamp)
+    return {i: _evaluate(db, data, price_source, i, profile=profile, stamp=stamp,
+                         freshness_days=freshness_days, market=market, record=False) for i in data}
+
+
+def _evaluate(db, data, price_source, instrument_id, *, profile, stamp, freshness_days, market, record):
+    if instrument_id not in data:
         raise ValueError('No price observations for this instrument as of the requested time')
-    data = {i: raw_metrics(db, price_source, i, action_source=action_source, as_of=stamp) for i in universe}
+    universe = list(data)
     own = data[instrument_id]
     metric_scores = {}
     for name, (dimension, higher, (low, high)) in METRICS.items():

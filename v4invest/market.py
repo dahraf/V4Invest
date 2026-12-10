@@ -1,0 +1,105 @@
+"""Market overview: one row per instrument plus summary, movers and sector heat map.
+
+Changes use the stored unadjusted closes of the price source; a corporate action inside the window
+distorts them, and rows say whether an adjustment source was used.
+"""
+import json
+import sqlite3
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from .catalog import utc_stamp
+from .fundamentals import latest_fact, trailing_twelve_months
+from .prices import price_history
+from .scoring import score_all
+
+WINDOWS = {'change_1d': 1, 'change_7d': 5, 'change_30d': 22}  # trading days
+
+
+def _catalog(db: sqlite3.Connection, source_id: str, stamp: str) -> dict[str, dict]:
+    rows = db.execute('''SELECT instrument_id, record_json FROM catalog_observations
+        WHERE source_id=? AND observed_at<=? ORDER BY observed_at''', (source_id, stamp)).fetchall()
+    return {iid: json.loads(record) for iid, record in rows}
+
+
+def _change(closes: list[Decimal], n: int) -> float | None:
+    if len(closes) <= n or closes[-1 - n] == 0:
+        return None
+    return float(closes[-1] / closes[-1 - n] - 1)
+
+
+def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str | None = None,
+             action_source: str | None = None, profile: str = 'balanced', as_of: str | None = None) -> dict:
+    stamp = utc_stamp(as_of) if as_of else datetime.now(timezone.utc).isoformat()
+    catalog = _catalog(db, catalog_source or price_source, stamp)
+    scores = score_all(db, price_source, profile=profile, action_source=action_source, as_of=stamp)
+    rows = []
+    for iid, scored in scores.items():
+        history = [r for r in price_history(db, price_source, iid, as_of=stamp) if not r['conflict']]
+        if not history:
+            continue
+        closes = [Decimal(r['close']) for r in history]
+        last = history[-1]
+        info = catalog.get(iid, {})
+        shares = latest_fact(db, iid, 'shares_outstanding', as_of=stamp)
+        eps = trailing_twelve_months(db, iid, 'eps', as_of=stamp)
+        price = closes[-1]
+        row = {
+            'instrument_id': iid, 'symbol': info.get('symbol', iid), 'name': info.get('name'),
+            'sector': info.get('sector'), 'instrument_type': info.get('instrument_type'),
+            'price': str(price), 'last_trade_date': last['trade_date'],
+            'value': last.get('value'), 'volume': last.get('volume'),
+            'market_cap': str(price * Decimal(shares['value'])) if shares else None,
+            'pe': float(price / Decimal(eps['value'])) if eps and Decimal(eps['value']) > 0 else None,
+            'spark': [str(c) for c in closes[-30:]],
+            'stance': scored['stance'], 'composite': scored['composite'], 'confidence': scored['confidence'],
+            'freshness': scored['freshness']['state'], 'adjusted': bool(action_source),
+        }
+        row.update({key: _change(closes, n) for key, n in WINDOWS.items()})
+        rows.append(row)
+    rows.sort(key=lambda r: (-(float(r['market_cap']) if r['market_cap'] else -1), r['symbol']))
+    for rank, row in enumerate(rows, start=1):
+        row['rank'] = rank
+    moved = [r for r in rows if r['change_1d'] is not None]
+    traded = [r for r in rows if r['value'] is not None]
+    sectors: dict[str, dict] = {}
+    for r in rows:
+        sector = sectors.setdefault(r['sector'] or 'نامشخص', {'sector': r['sector'] or 'نامشخص', 'count': 0,
+                                                             'market_cap': Decimal(0), 'value': Decimal(0),
+                                                             '_weighted': Decimal(0), '_weight': Decimal(0),
+                                                             '_changes': []})
+        sector['count'] += 1
+        if r['value'] is not None:
+            sector['value'] += Decimal(r['value'])
+        if r['change_1d'] is not None:
+            sector['_changes'].append(r['change_1d'])
+            if r['market_cap']:
+                cap = Decimal(r['market_cap'])
+                sector['market_cap'] += cap
+                sector['_weighted'] += cap * Decimal(str(r['change_1d']))
+                sector['_weight'] += cap
+    sector_rows = []
+    for s in sectors.values():
+        change = (float(s['_weighted'] / s['_weight']) if s['_weight']
+                  else (sum(s['_changes']) / len(s['_changes']) if s['_changes'] else None))
+        sector_rows.append({'sector': s['sector'], 'count': s['count'], 'market_cap': str(s['market_cap']),
+                            'value': str(s['value']), 'change_1d': change,
+                            'weighting': 'market cap' if s['_weight'] else 'equal'})
+    sector_rows.sort(key=lambda s: -Decimal(s['market_cap']))
+    caps = [Decimal(r['market_cap']) for r in rows if r['market_cap']]
+    summary = {
+        'instruments': len(rows), 'market_cap': str(sum(caps)) if caps else None,
+        'value': str(sum(Decimal(r['value']) for r in traded)) if traded else None,
+        'advancers': sum(1 for r in moved if r['change_1d'] > 0),
+        'decliners': sum(1 for r in moved if r['change_1d'] < 0),
+        'unchanged': sum(1 for r in moved if r['change_1d'] == 0),
+        'buy_candidates': sum(1 for r in rows if r['stance'] == 'buy_candidate'),
+        'sell_candidates': sum(1 for r in rows if r['stance'] == 'sell_candidate'),
+        'last_trade_date': max((r['last_trade_date'] for r in rows), default=None),
+    }
+    by = lambda key, reverse: sorted((r for r in rows if r[key] is not None),  # noqa: E731
+                                     key=lambda r: float(r[key]), reverse=reverse)[:5]
+    brief = lambda r: {k: r[k] for k in ('symbol', 'name', 'price', 'change_1d', 'value', 'stance')}  # noqa: E731
+    return {'as_of': stamp, 'price_source': price_source, 'profile': profile, 'summary': summary,
+            'gainers': [brief(r) for r in by('change_1d', True)], 'losers': [brief(r) for r in by('change_1d', False)],
+            'most_traded': [brief(r) for r in by('value', True)], 'sectors': sector_rows, 'rows': rows}
