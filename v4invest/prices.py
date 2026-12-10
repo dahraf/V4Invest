@@ -161,19 +161,30 @@ def price_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
 
 
 def freshness(db: sqlite3.Connection, source_id: str, instrument_id: str, *, now: str,
-              max_age_days: int, adjustment: str = 'unadjusted') -> dict:
-    """Calendar-day freshness. No market calendar yet: holidays and halts can read as stale."""
+              max_age_days: int, adjustment: str = 'unadjusted', market: str | None = None) -> dict:
+    """Age in trading days when a market calendar covers the gap, otherwise in calendar days.
+
+    The result's basis says which was used; calendar-day age can read holidays as stale.
+    """
     if max_age_days < 0:
         raise ValueError('max_age_days must be non-negative')
     stamp = utc_stamp(now)
     history = price_history(db, source_id, instrument_id, adjustment=adjustment, as_of=stamp)
     if not history:
-        return {'state': 'unknown', 'last_trade_date': None, 'age_days': None}
+        return {'state': 'unknown', 'last_trade_date': None, 'age_days': None, 'basis': None}
     last = history[-1]
-    age = (datetime.fromisoformat(stamp).astimezone(MARKET_TZ).date()
-           - date.fromisoformat(last['trade_date'])).days
+    today = datetime.fromisoformat(stamp).astimezone(MARKET_TZ).date()
+    last_day = date.fromisoformat(last['trade_date'])
+    age, basis = None, 'calendar_days'
+    if market is not None:
+        from .market_calendar import initialize_calendar, trading_days_after
+        initialize_calendar(db)
+        age = trading_days_after(db, market, last_day, today)
+        basis = 'trading_days' if age is not None else 'calendar_days'
+    if age is None:
+        age = (today - last_day).days
     state = 'conflict' if last['conflict'] else ('fresh' if age <= max_age_days else 'stale')
-    return {'state': state, 'last_trade_date': last['trade_date'], 'age_days': age}
+    return {'state': state, 'last_trade_date': last['trade_date'], 'age_days': age, 'basis': basis}
 
 
 def main() -> None:

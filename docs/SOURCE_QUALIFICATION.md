@@ -38,6 +38,10 @@ Source review -> qualified instrument master -> daily prices -> filing discovery
 
 Discover FIPIRAN, IFB, IME, CBI, industry news and official issuer feeds. Qualify research/social sources individually; public profile URLs, dated claims and permitted citations only. Automated ingestion of Instagram/Telegram and video transcription remain disabled pending verified platform and content rights. Track claim outcomes against predeclared total-return benchmarks with point-in-time data.
 
+## Reachability evidence
+
+2026-12-10, GitHub-hosted runner (public IP in the US), one request per landing page, status only: `www.tsetmc.com` and `cdn.tsetmc.com` answered HTTP 403; `codal.ir`, `search.codal.ir`, `www.tse.ir` and `www.ifb.ir` timed out. Foreign cloud runners therefore cannot be the collection environment; live probes need an environment with an Iranian network path, chosen by the owner. Re-run with the `Source reachability` workflow (manual dispatch).
+
 ## Status
 
 No source admitted. No adapter certified. No code dependency adopted. No live probe results. License selection, upstream terms, runtime reachability, security and data redistribution remain open.

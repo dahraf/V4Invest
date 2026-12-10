@@ -21,7 +21,7 @@ Ranges are checked (`low <= open/close/last <= high`). Unknown fields are reject
 The raw input is kept as a snapshot (see `store.py`); each normalized row is kept per observation time, so revisions are history rather than overwrites. Re-importing identical data is idempotent.
 
 - `price_history(...)` returns the latest known version of each trading day as of an optional time, with `revised` (more than one distinct version seen) and `conflict` (different values at the same observation time) flags, plus source URL, observation time and snapshot ID.
-- `freshness(...)` returns `unknown`, `fresh`, `stale` or `conflict`. It counts calendar days because there is no market calendar yet, so holidays and trading halts can read as stale.
+- `freshness(...)` returns `unknown`, `fresh`, `stale` or `conflict`. With `market='tehran'` it counts trading days when the [market calendar](MARKET_CALENDAR.md) covers the gap (`basis: trading_days`); otherwise it falls back to calendar days and says so (`basis: calendar_days`).
 
 ```sh
 python -m v4invest.prices --db data/demo.sqlite3 import-json prices.json --source synthetic --url https://example.org/synthetic --observed-at 2026-01-04T16:00:00+03:30
@@ -30,4 +30,4 @@ python -m v4invest.prices --db data/demo.sqlite3 history 00123 --source syntheti
 
 ## Not yet covered
 
-Market calendar and trading-status (halt, suspension), corporate actions and the adjustment method, toman/rial unit detection from providers, cross-source reconciliation, and any live schema. These remain #1 / Phase 2 gates.
+Per-instrument trading status (symbol halts), toman/rial unit detection from providers, cross-source reconciliation, and any live schema. These remain #1 / Phase 2 gates.

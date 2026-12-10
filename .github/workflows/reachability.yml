@@ -4,9 +4,6 @@ name: Source reachability
 # Records HTTP status and timing only; no response body is stored or uploaded.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-qwrv5f]  # temporary: first probe before merge
-    paths: [.github/workflows/reachability.yml]
 
 permissions:
   contents: read
