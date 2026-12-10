@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .dossier import build
-from .market import overview
+from .market import coverage, overview
 from .prices import price_history
 from .scoring import PROFILES
 from .search import search
@@ -68,7 +68,10 @@ def make_handler(db_path: Path, price_source: str, action_source: str | None, de
             params = {k: v[0] for k, v in parse_qs(url.query).items()}
             query = params.get('q', '').strip()
             if url.path == '/api/meta':
-                return self.json(HTTPStatus.OK, {'demo': demo, 'profiles': list(PROFILES), 'price_source': price_source})
+                with sqlite3.connect(uri, uri=True) as db:
+                    cover = coverage(db, price_source)
+                return self.json(HTTPStatus.OK, {'demo': demo, 'profiles': list(PROFILES), 'price_source': price_source,
+                                                 'coverage': cover})
             if url.path == '/api/market':
                 profile = params.get('profile', 'balanced')
                 if profile not in PROFILES:

@@ -1,11 +1,13 @@
 name: Pages
 
-# Publishes the static demo (fictional data only) to GitHub Pages.
+# Publishes the static site to GitHub Pages: live data from the `data` branch when it exists, else the
+# fictional demo. Also called by the daily collection after it stores a new trading day.
 on:
   push:
     branches: [main]
-    paths: ['v4invest/**', 'web/**', '.github/workflows/pages.yml']
+    paths: ['v4invest/**', 'web/**', 'scripts/build_site.sh', '.github/workflows/pages.yml']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,16 +19,14 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Build demo data and static site
-        run: |
-          python -m v4invest.demo_data --db data/demo.sqlite3
-          python -m v4invest.static_site --db data/demo.sqlite3 --out dist
+      - name: Build the static site (live data if collected, else demo)
+        run: bash scripts/build_site.sh
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

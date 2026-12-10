@@ -18,6 +18,7 @@ from .corporate_actions import adjusted_history, initialize_actions
 from .flows import flow_history, flow_summary, initialize_flows
 from .fundamentals import initialize_fundamentals, latest_fact, trailing_twelve_months
 from .prices import freshness, initialize_prices, price_history
+from .quotes import latest_quote
 from .store import migrate
 
 MODEL_VERSION = 'v4score-0.1'
@@ -136,11 +137,15 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
     shares = latest_fact(db, fid, 'shares_outstanding', as_of=as_of)
     dps = latest_fact(db, fid, 'dps', as_of=as_of)
     facts_used = [f for f in (eps, net, revenue, ocf, equity, shares, dps) if f]
+    quote = latest_quote(db, instrument_id, as_of=as_of)
     if price:
         if eps:
             m['earnings_yield'] = float(Decimal(eps['value'])) / price
         elif net and shares:
             m['earnings_yield'] = float(Decimal(net['value']) / Decimal(shares['value'])) / price
+        elif quote and quote.get('reported_eps') is not None:
+            m['earnings_yield'] = float(Decimal(quote['reported_eps'])) / price
+            notes.append(f"earnings yield from exchange-reported EPS ({quote['source_id']}), not audited statements")
         if equity and shares:
             m['book_to_price'] = float(Decimal(equity['value']) / Decimal(shares['value'])) / price
         if dps and dps['period_months'] == 12:
@@ -155,7 +160,7 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
     if flows and flows['days'] >= 10:
         if flows['buyer_power'] is not None:
             m['buyer_power_20d'] = float(Decimal(flows['buyer_power']))
-        if m['median_value_60d']:
+        if m['median_value_60d'] and flows['individual_net_inflow'] is not None:
             m['net_inflow_ratio_20d'] = float(Decimal(flows['individual_net_inflow'])) / (m['median_value_60d'] * flows['days'])
     if eps and Decimal(eps['value']) <= 0:
         notes.append('loss-making on trailing earnings')

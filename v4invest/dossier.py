@@ -17,6 +17,7 @@ from .flows import flow_history, flow_summary
 from .fundamentals import METRICS as FACT_METRICS, latest_fact, trailing_twelve_months
 from .market_calendar import initialize_calendar
 from .prices import freshness, price_history
+from .quotes import latest_quote
 from .scoring import initialize_scoring, score
 from .search import search
 
@@ -27,8 +28,11 @@ def initialize_all(db: sqlite3.Connection) -> None:
 
 
 def build(db: sqlite3.Connection, query: str, *, price_source: str, action_source: str | None = None,
-          profile: str = 'balanced', as_of: str | None = None) -> dict:
-    hits = search(db, query, limit=5, as_of=as_of)
+          profile: str = 'balanced', as_of: str | None = None, scores: dict | None = None,
+          hits: list[dict] | None = None) -> dict:
+    """`scores` may carry precomputed score_all results for the same source, profile and time."""
+    if hits is None:
+        hits = search(db, query, limit=5, as_of=as_of)
     if not hits:
         return {'query': query, 'found': False, 'suggestions': []}
     top = hits[0]
@@ -60,7 +64,9 @@ def build(db: sqlite3.Connection, query: str, *, price_source: str, action_sourc
     if flows is None:
         missing.append('individual/institutional flows')
     scored = None
-    if history:
+    if history and scores is not None and instrument_id in scores:
+        scored = scores[instrument_id]
+    elif history:
         try:
             scored = score(db, price_source, instrument_id, profile=profile, action_source=action_source, as_of=as_of)
         except ValueError as exc:
@@ -71,6 +77,7 @@ def build(db: sqlite3.Connection, query: str, *, price_source: str, action_sourc
     return {'query': query, 'found': True, 'identity': top, 'other_matches': hits[1:],
             'instrument_id': instrument_id, 'prices': prices, 'corporate_actions': events,
             'fundamentals': fundamentals, 'flows': flows, 'score': scored,
+            'quote': latest_quote(db, instrument_id, as_of=as_of),
             'missing': missing, 'completeness': round(sum(parts) / len(parts), 2)}
 
 

@@ -11,6 +11,7 @@ from decimal import Decimal
 from .catalog import utc_stamp
 from .fundamentals import latest_fact, trailing_twelve_months
 from .prices import price_history
+from .quotes import latest_quote
 from .scoring import score_all
 
 WINDOWS = {'change_1d': 1, 'change_7d': 5, 'change_30d': 22}  # trading days
@@ -22,6 +23,13 @@ def _catalog(db: sqlite3.Connection, source_id: str, stamp: str) -> dict[str, di
     return {iid: json.loads(record) for iid, record in rows}
 
 
+def coverage(db: sqlite3.Connection, price_source: str) -> dict:
+    """What the published data covers: trading days held, first and last day, last observation."""
+    row = db.execute('''SELECT COUNT(DISTINCT trade_date), MIN(trade_date), MAX(trade_date), MAX(observed_at)
+        FROM price_observations WHERE source_id=?''', (price_source,)).fetchone()
+    return {'trading_days': row[0], 'first_trade_date': row[1], 'last_trade_date': row[2], 'observed_at': row[3]}
+
+
 def _change(closes: list[Decimal], n: int) -> float | None:
     if len(closes) <= n or closes[-1 - n] == 0:
         return None
@@ -29,10 +37,12 @@ def _change(closes: list[Decimal], n: int) -> float | None:
 
 
 def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str | None = None,
-             action_source: str | None = None, profile: str = 'balanced', as_of: str | None = None) -> dict:
+             action_source: str | None = None, profile: str = 'balanced', as_of: str | None = None,
+             scores: dict | None = None) -> dict:
     stamp = utc_stamp(as_of) if as_of else datetime.now(timezone.utc).isoformat()
     catalog = _catalog(db, catalog_source or price_source, stamp)
-    scores = score_all(db, price_source, profile=profile, action_source=action_source, as_of=stamp)
+    if scores is None:
+        scores = score_all(db, price_source, profile=profile, action_source=action_source, as_of=stamp)
     rows = []
     for iid, scored in scores.items():
         history = [r for r in price_history(db, price_source, iid, as_of=stamp) if not r['conflict']]
@@ -44,13 +54,18 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
         shares = latest_fact(db, iid, 'shares_outstanding', as_of=stamp)
         eps = trailing_twelve_months(db, iid, 'eps', as_of=stamp)
         price = closes[-1]
+        quote = latest_quote(db, iid, as_of=stamp)
+        market_cap = str(price * Decimal(shares['value'])) if shares else (
+            str(price * Decimal(quote['shares'])) if quote and quote.get('shares') else None)
+        pe = float(price / Decimal(eps['value'])) if eps and Decimal(eps['value']) > 0 else None
+        if pe is None and not eps and quote and quote.get('reported_eps') and Decimal(quote['reported_eps']) > 0:
+            pe = float(price / Decimal(quote['reported_eps']))
         row = {
             'instrument_id': iid, 'symbol': info.get('symbol', iid), 'name': info.get('name'),
             'sector': info.get('sector'), 'instrument_type': info.get('instrument_type'),
             'price': str(price), 'last_trade_date': last['trade_date'],
             'value': last.get('value'), 'volume': last.get('volume'),
-            'market_cap': str(price * Decimal(shares['value'])) if shares else None,
-            'pe': float(price / Decimal(eps['value'])) if eps and Decimal(eps['value']) > 0 else None,
+            'market_cap': market_cap, 'pe': pe,
             'spark': [str(c) for c in closes[-30:]],
             'stance': scored['stance'], 'composite': scored['composite'], 'confidence': scored['confidence'],
             'freshness': scored['freshness']['state'], 'adjusted': bool(action_source),

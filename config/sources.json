@@ -617,14 +617,15 @@
       "id": "brsapi",
       "url": "https://brsapi.ir/",
       "category": "market_api",
-      "status": "candidate",
+      "status": "admitted",
       "live_verified": false,
-      "access_terms_verified": false,
-      "enabled": false,
-      "rights_status": "unreviewed",
-      "redistribution_status": "unreviewed",
-      "ai_processing_status": "unreviewed",
-      "last_reviewed_at": null
+      "access_terms_verified": true,
+      "enabled": true,
+      "rights_status": "owner_approved",
+      "redistribution_status": "owner_approved",
+      "ai_processing_status": "owner_approved",
+      "last_reviewed_at": "2026-12-10",
+      "review_note": "Owner chose BrsApi on 2026-12-10 as the authorized route for live market data. The site calls the API free and says it serves TSETMC data; it publishes no terms, limits or attribution rules. Key kept in the BRSAPI_KEY repository secret. Public site credits BrsApi and TSETMC."
     },
     {
       "id": "nobitex",

@@ -89,11 +89,12 @@ def _candidates(db: sqlite3.Connection, as_of: str | None) -> list[dict]:
 
 def search(db: sqlite3.Connection, query: str, *, limit: int = 10, as_of: str | None = None,
            market: str | None = None, instrument_type: str | None = None,
-           sector: str | None = None) -> list[dict]:
+           sector: str | None = None, candidates: list[dict] | None = None) -> list[dict]:
+    """`candidates` may carry a precomputed _candidates(db, as_of) list for repeated searches."""
     term = normalize(query)
     if not term:
         raise ValueError('Search term is required')
-    records = _candidates(db, as_of)
+    records = list(candidates) if candidates is not None else _candidates(db, as_of)
     filters = {'market': market, 'instrument_type': instrument_type, 'sector': sector}
     for key, wanted in filters.items():
         if wanted is not None:

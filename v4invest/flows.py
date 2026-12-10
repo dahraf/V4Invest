@@ -28,10 +28,12 @@ CREATE TABLE IF NOT EXISTS client_flows (
 )
 '''
 
+INDEX = 'CREATE INDEX IF NOT EXISTS client_flows_instrument_idx ON client_flows(instrument_id, trade_date, observed_at)'
+
 
 def initialize_flows(db: sqlite3.Connection) -> None:
     initialize(db)
-    migrate(db, 'flows', [SCHEMA])
+    migrate(db, 'flows', [SCHEMA, INDEX])
 
 
 def _record(row: dict) -> dict:
@@ -94,17 +96,24 @@ def flow_history(db: sqlite3.Connection, instrument_id: str, *, as_of: str | Non
 
 def flow_summary(history: list[dict], days: int = 20) -> dict | None:
     """Net individual inflow and buyer power over the last `days` rows with complete data."""
+    basis = 'value'
     needed = ('individual_buy_value', 'individual_sell_value', 'individual_buy_count', 'individual_sell_count')
     usable = [r for r in history if all(r.get(k) is not None for k in needed)][-days:]
     if not usable:
+        # Feeds without rial values (volume and counts only): buyer power per share instead of per rial.
+        basis = 'volume'
+        needed = ('individual_buy_volume', 'individual_sell_volume', 'individual_buy_count', 'individual_sell_count')
+        usable = [r for r in history if all(r.get(k) is not None for k in needed)][-days:]
+    if not usable:
         return None
-    buy_value = sum(Decimal(r['individual_buy_value']) for r in usable)
-    sell_value = sum(Decimal(r['individual_sell_value']) for r in usable)
+    buy_value = sum(Decimal(r[f'individual_buy_{basis}']) for r in usable)
+    sell_value = sum(Decimal(r[f'individual_sell_{basis}']) for r in usable)
     buy_count = sum(Decimal(r['individual_buy_count']) for r in usable)
     sell_count = sum(Decimal(r['individual_sell_count']) for r in usable)
     power = None
     if buy_count and sell_count and sell_value:
         power = (buy_value / buy_count) / (sell_value / sell_count)
-    return {'days': len(usable), 'from': usable[0]['trade_date'], 'to': usable[-1]['trade_date'],
-            'individual_net_inflow': format((buy_value - sell_value).normalize(), 'f'),
+    return {'days': len(usable), 'from': usable[0]['trade_date'], 'to': usable[-1]['trade_date'], 'basis': basis,
+            'individual_net_inflow': format((buy_value - sell_value).normalize(), 'f') if basis == 'value' else None,
+            'individual_net_volume': format((buy_value - sell_value).normalize(), 'f') if basis == 'volume' else None,
             'buyer_power': None if power is None else format(power.quantize(Decimal('0.01')), 'f')}
