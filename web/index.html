@@ -18,6 +18,11 @@
   </div>
 
   <main>
+    <nav class="crumbs" aria-label="مسیر">
+      <a href="#/" id="nav-market">بازار</a>
+      <span id="nav-sep" hidden>‹</span>
+      <span id="nav-current" aria-current="page"></span>
+    </nav>
     <section class="search" role="search">
       <label for="q">نماد، نام شرکت یا شناسه (ISIN)</label>
       <div class="combo">
@@ -35,6 +40,52 @@
     </section>
 
     <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="market" aria-labelledby="market-title">
+      <h1 id="market-title" class="visually-hidden">نمای بازار</h1>
+      <div class="stats" id="stats"></div>
+      <div class="movers">
+        <section class="card"><h2>بیشترین رشد امروز</h2><ol id="gainers" class="mini"></ol></section>
+        <section class="card"><h2>بیشترین افت امروز</h2><ol id="losers" class="mini"></ol></section>
+        <section class="card"><h2>پرمعامله‌ترین‌ها</h2><ol id="traded" class="mini"></ol></section>
+      </div>
+      <section class="card">
+        <h2>نقشه‌ی صنایع (تغییر روز)</h2>
+        <div id="heatmap" class="heatmap"></div>
+      </section>
+      <section class="card table-card">
+        <div class="table-tools">
+          <h2>همه‌ی نمادها</h2>
+          <div class="tabs" role="tablist" aria-label="فیلتر جدول">
+            <button type="button" role="tab" data-filter="all" aria-selected="true">همه</button>
+            <button type="button" role="tab" data-filter="watch" aria-selected="false">★ واچ‌لیست</button>
+            <button type="button" role="tab" data-filter="buy_candidate" aria-selected="false">کاندید خرید</button>
+            <button type="button" role="tab" data-filter="sell_candidate" aria-selected="false">کاندید فروش</button>
+          </div>
+          <select id="sector" aria-label="فیلتر صنعت"><option value="">همه‌ی صنایع</option></select>
+        </div>
+        <div class="scroll">
+          <table id="market-table">
+            <thead><tr>
+              <th scope="col"><span class="visually-hidden">واچ‌لیست</span></th>
+              <th scope="col" data-sort="rank" class="num">#</th>
+              <th scope="col" data-sort="symbol">نماد</th>
+              <th scope="col" data-sort="price" class="num">قیمت (ریال)</th>
+              <th scope="col" data-sort="change_1d" class="num">۱ روز</th>
+              <th scope="col" data-sort="change_7d" class="num">۱ هفته</th>
+              <th scope="col" data-sort="change_30d" class="num">۱ ماه</th>
+              <th scope="col" data-sort="market_cap" class="num">ارزش بازار</th>
+              <th scope="col" data-sort="value" class="num">ارزش معاملات</th>
+              <th scope="col" data-sort="pe" class="num">P/E</th>
+              <th scope="col" data-sort="composite">V4Score</th>
+              <th scope="col">۳۰ روز</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted small">ستون‌ها با کلیک مرتب می‌شوند. تغییرها از قیمت‌های تعدیل‌نشده حساب شده‌اند.</p>
+      </section>
+    </section>
 
     <article id="dossier" hidden>
       <header class="dossier-head">

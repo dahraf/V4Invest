@@ -59,6 +59,22 @@ class WebTests(unittest.TestCase):
         _, _, body = self.get('/api/dossier?q=zzzz')
         self.assertFalse(json.loads(body)['found'])
 
+    def test_market_overview(self):
+        _, _, body = self.get('/api/market?profile=momentum')
+        data = json.loads(body)
+        self.assertEqual(data['summary']['instruments'], len(demo_data.COMPANIES))
+        self.assertEqual([r['rank'] for r in data['rows']], list(range(1, len(data['rows']) + 1)))
+        caps = [float(r['market_cap']) for r in data['rows']]
+        self.assertEqual(caps, sorted(caps, reverse=True))
+        row = data['rows'][0]
+        for key in ('change_1d', 'change_7d', 'change_30d', 'pe', 'stance', 'spark'):
+            self.assertIn(key, row)
+        self.assertEqual(len(row['spark']), 30)
+        self.assertLessEqual(len(data['gainers']), 5)
+        self.assertTrue(all(s['weighting'] == 'market cap' for s in data['sectors']))
+        with self.assertRaises(HTTPError):
+            self.get('/api/market?profile=yolo')
+
 
 if __name__ == '__main__':
     unittest.main()

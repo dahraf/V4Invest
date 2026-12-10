@@ -4,12 +4,17 @@ A Persian, right-to-left web page over the search, dossier and V4Score engine. S
 (`http.server`), no framework, no build step, no hosting cost.
 
 ```sh
-python -m v4invest.demo_data --db data/demo.sqlite3      # fictional instruments, regenerated each run
+python -m v4invest.demo_data --db data/demo.sqlite3      # 18 fictional instruments, regenerated each run
 python -m v4invest.web --db data/demo.sqlite3              # → http://127.0.0.1:8080/
 ```
 
 With a real database: `python -m v4invest.web --db data/research.sqlite3 --price-source tsetmc --action-source codal`.
 
+- **Market view (home):** totals (market cap, traded value, advancers/decliners, buy/sell candidates), top gainers,
+  losers and most traded, a sector heat map sized by market cap and coloured by the day's change, and a table of all
+  instruments ranked by market cap with price, 1-day / 1-week / 1-month change, market cap, traded value, P/E, V4Score
+  stance and a 30-day sparkline. Columns sort on click; filters for sector, watchlist (stored in the browser) and
+  stance. Rows open the stock dossier (`#/s/<symbol>`), and the browser back button returns to the market.
 - **Search box** with live suggestions, arrow-key navigation, typo and wrong-keyboard tolerance; `?q=` links are shareable.
 - **Dossier:** stance badge, composite score, data confidence, last price, 120-day price line, six dimension bars,
   strengths and weaknesses, trailing fundamentals, individual money flow, every metric with its score, and the
