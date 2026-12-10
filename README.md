@@ -53,4 +53,6 @@ python -m v4invest import-json source.json --source example --url https://exampl
 - [Continuous intelligence](docs/CONTINUOUS_INTELLIGENCE.md)
 - [Technology discovery](docs/TECHNOLOGY_DISCOVERY.md)
 
+Contributions: see [CONTRIBUTING](CONTRIBUTING.md); security reports: [SECURITY](SECURITY.md).
+
 Public code does not imply unrestricted redistribution of provider data. Keep private portfolios, credentials, restricted content, and local database files outside Git. V4Invest supports research and informed decisions, not brokerage order execution.

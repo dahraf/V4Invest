@@ -59,6 +59,13 @@ class WebTests(unittest.TestCase):
         _, _, body = self.get('/api/dossier?q=zzzz')
         self.assertFalse(json.loads(body)['found'])
 
+    def test_foreign_host_header_is_refused(self):
+        from urllib.request import Request
+        request = Request(self.base + '/api/meta', headers={'Host': 'attacker.example:80'})
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(request)
+        self.assertEqual(caught.exception.code, 421)
+
     def test_market_overview(self):
         _, _, body = self.get('/api/market?profile=momentum')
         data = json.loads(body)

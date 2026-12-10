@@ -31,7 +31,8 @@ HEADERS = {
 MAX_QUERY = 80
 
 
-def make_handler(db_path: Path, price_source: str, action_source: str | None, demo: bool):
+def make_handler(db_path: Path, price_source: str, action_source: str | None, demo: bool,
+                 allowed_hosts: set[str] | None = None):
     uri = f'file:{db_path.resolve()}?mode=ro'
 
     class Handler(BaseHTTPRequestHandler):
@@ -55,6 +56,11 @@ def make_handler(db_path: Path, price_source: str, action_source: str | None, de
                       'application/json; charset=utf-8')
 
         def do_GET(self) -> None:
+            host = (self.headers.get('Host') or '').lower()
+            port = self.server.server_address[1]
+            hosts = allowed_hosts or {f'127.0.0.1:{port}', f'localhost:{port}', f'[::1]:{port}'}
+            if host not in hosts:  # DNS-rebinding defence: only answer for the address we serve
+                return self.json(HTTPStatus.MISDIRECTED_REQUEST, {'error': 'unexpected Host header'})
             url = urlsplit(self.path)
             if url.path in FILES:
                 name, content_type = FILES[url.path]
@@ -108,7 +114,11 @@ def main() -> None:
     args = parser.parse_args()
     if not args.db.exists():
         parser.exit(1, f'No database at {args.db}; run python -m v4invest.demo_data first\n')
-    handler = make_handler(args.db, args.price_source, args.action_source, demo=args.price_source == 'demo')
+    hosts = {f'{args.host}:{args.port}'.lower()}
+    if args.host in ('127.0.0.1', 'localhost'):
+        hosts |= {f'127.0.0.1:{args.port}', f'localhost:{args.port}'}
+    handler = make_handler(args.db, args.price_source, args.action_source, demo=args.price_source == 'demo',
+                           allowed_hosts=hosts)
     print(f'V4Invest on http://{args.host}:{args.port}/ (read-only {args.db})')
     ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
 
