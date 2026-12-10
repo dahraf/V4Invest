@@ -11,7 +11,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - name: Probe public landing pages (one request each)
         run: |
@@ -20,3 +20,24 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
+      - name: Probe the same pages with a real headless Chromium (one load each)
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium > /dev/null
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          urls = ["https://www.tsetmc.com/", "https://cdn.tsetmc.com/", "https://codal.ir/",
+                  "https://search.codal.ir/", "https://www.tse.ir/", "https://www.ifb.ir/"]
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              ctx = b.new_context(locale="fa-IR")
+              for u in urls:
+                  page = ctx.new_page()
+                  try:
+                      r = page.goto(u, timeout=25000, wait_until="domcontentloaded")
+                      print(f"browser {u} -> {r.status if r else 'no response'} title_len={len(page.title())}")
+                  except Exception as e:
+                      print(f"browser {u} -> error {type(e).__name__}: {str(e).splitlines()[0][:120]}")
+                  page.close()
+              b.close()
+          PY
