@@ -8,7 +8,7 @@ An evidence-first investment search and discovery engine for Iran's capital mark
 
 This is the public repository `dahraf/V4Invest`. The open-source license remains to be selected by the owner. This is not a production service.
 
-Implemented in the foundation: local SQLite snapshot storage, deduplication, observation history, JSON import, experimental read-only TSETMC and Codal adapters, and offline tests. The source registry contains research candidates, not certified providers. An offline Persian instrument catalog is also implemented for explicitly normalized imports; see [offline catalog](docs/OFFLINE_CATALOG.md). Live collection, source rights, market-wide coverage, financial scoring, and AI are not yet validated or implemented. No real portfolio or market observations are bundled.
+Implemented in the foundation: local SQLite snapshot storage, deduplication, observation history, JSON import, experimental read-only TSETMC and Codal adapters, and offline tests. The source registry contains research candidates, not certified providers. An offline Persian instrument catalog is also implemented for explicitly normalized imports; see [offline catalog](docs/OFFLINE_CATALOG.md). An offline daily price contract (exact decimals, explicit currency and adjustment, revision history, freshness states) is implemented for the same kind of imports; see [price contract](docs/PRICE_CONTRACT.md). Live collection, source rights, market-wide coverage, financial scoring, and AI are not yet validated or implemented. No real portfolio or market observations are bundled.
 
 ## Local development (Python 3.11+, standard library)
 
@@ -42,6 +42,7 @@ python -m v4invest import-json source.json --source example --url https://exampl
 - [Development instructions](AGENTS.md)
 - [Candidate registry](config/sources.json)
 - [Offline catalog](docs/OFFLINE_CATALOG.md)
+- [Daily price contract](docs/PRICE_CONTRACT.md)
 - [Source qualification](docs/SOURCE_QUALIFICATION.md)
 - [Continuous intelligence](docs/CONTINUOUS_INTELLIGENCE.md)
 - [Technology discovery](docs/TECHNOLOGY_DISCOVERY.md)
