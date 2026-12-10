@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V4Invest — جست‌وجو و تحلیل سهام</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">V4</span><span>Invest</span></div>
+    <p class="tagline">کشف کن، راستی‌آزمایی کن، سرمایه‌گذاری کن</p>
+    <button type="button" id="theme" class="ghost" aria-label="تغییر حالت روشن و تاریک">◐</button>
+  </header>
+
+  <div id="demo" class="banner" hidden>
+    نسخه‌ی نمایشی: همه‌ی نمادها، قیمت‌ها و صورت‌های مالی ساختگی هستند و ربطی به شرکت واقعی ندارند.
+  </div>
+
+  <main>
+    <section class="search" role="search">
+      <label for="q">نماد، نام شرکت یا شناسه (ISIN)</label>
+      <div class="combo">
+        <input id="q" type="search" autocomplete="off" spellcheck="false" maxlength="80"
+               placeholder="مثلاً آهن‌نما یا بانک" role="combobox" aria-expanded="false"
+               aria-controls="suggestions" aria-autocomplete="list">
+        <select id="profile" aria-label="سبک سرمایه‌گذاری">
+          <option value="balanced">متعادل</option>
+          <option value="value">ارزشی</option>
+          <option value="momentum">روندی</option>
+        </select>
+      </div>
+      <ul id="suggestions" role="listbox" hidden></ul>
+      <p class="hint">غلط تایپی و کیبورد انگلیسی هم پذیرفته می‌شود.</p>
+    </section>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <article id="dossier" hidden>
+      <header class="dossier-head">
+        <div>
+          <h1 id="d-symbol"></h1>
+          <p id="d-name" class="muted"></p>
+          <p id="d-meta" class="muted small"></p>
+        </div>
+        <div class="verdict">
+          <span id="d-stance" class="stance"></span>
+          <div class="kpis">
+            <div><span class="kpi-label">امتیاز کل</span><strong id="d-composite"></strong></div>
+            <div><span class="kpi-label">اطمینان داده</span><strong id="d-confidence"></strong></div>
+            <div><span class="kpi-label">آخرین قیمت</span><strong id="d-price"></strong></div>
+          </div>
+        </div>
+      </header>
+
+      <div class="grid">
+        <section class="card">
+          <h2>روند قیمت (۱۲۰ روز معاملاتی)</h2>
+          <div id="chart" class="chart" role="img"></div>
+          <p id="d-fresh" class="muted small"></p>
+        </section>
+        <section class="card">
+          <h2>ابعاد امتیاز</h2>
+          <ul id="dimensions" class="bars"></ul>
+        </section>
+        <section class="card">
+          <h2>چرا؟</h2>
+          <h3 class="good">نقاط قوت</h3><ul id="strengths" class="plain"></ul>
+          <h3 class="bad">نقاط ضعف</h3><ul id="weaknesses" class="plain"></ul>
+          <h3>یادداشت‌ها</h3><ul id="reasons" class="plain small"></ul>
+        </section>
+        <section class="card">
+          <h2>بنیادی (دوازده‌ماهه)</h2>
+          <table id="fundamentals"><tbody></tbody></table>
+        </section>
+        <section class="card">
+          <h2>جریان پول حقیقی (۲۰ روز)</h2>
+          <dl id="flows" class="pairs"></dl>
+        </section>
+        <section class="card">
+          <h2>شاخص‌ها</h2>
+          <table id="metrics"><thead><tr><th>شاخص</th><th>مقدار</th><th>امتیاز</th></tr></thead><tbody></tbody></table>
+        </section>
+        <section class="card wide">
+          <h2>داده‌های ناقص</h2>
+          <p class="small">کامل بودن پرونده: <strong id="d-complete"></strong></p>
+          <ul id="missing" class="plain small"></ul>
+        </section>
+      </div>
+      <p class="disclaimer">این خروجی یک سیگنال پژوهشی از داده‌های ذخیره‌شده است و توصیه‌ی سرمایه‌گذاری نیست.</p>
+    </article>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
