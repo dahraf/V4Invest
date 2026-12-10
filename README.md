@@ -12,13 +12,15 @@ Implemented in the foundation: local SQLite snapshot storage, deduplication, obs
 
 ## Local development (Python 3.11+, standard library)
 
+The same offline tests run in GitHub Actions on every pull request (Python 3.11 and 3.13). Schema changes are applied as ordered, additive steps recorded in a `schema_versions` table; a database written by newer code is refused rather than silently downgraded.
+
 ```sh
 python -m unittest discover -s tests -v
 python -m v4invest init
 python -m v4invest status
 ```
 
-Experimental collection is opt-in, and must only be used after access and use conditions are reviewed. These endpoints are not guaranteed supported APIs. Codal currently retrieves the first search page, not financial statements. TSETMC retrieves a market-watch snapshot. Neither collector is certified for scheduling.
+Experimental collection is opt-in and is refused unless the source's entry in `config/sources.json` has both `enabled` and `access_terms_verified` set to `true`; no source is admitted today. These endpoints are not guaranteed supported APIs. Codal currently retrieves the first search page, not financial statements. TSETMC retrieves a market-watch snapshot. Neither collector is certified for scheduling.
 
 ```sh
 # After source access approval and a controlled integration check:

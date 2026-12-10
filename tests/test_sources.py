@@ -28,3 +28,27 @@ class SourceTests(unittest.TestCase):
     def test_unknown_provider_rejected(self):
         with self.assertRaises(ValueError):
             endpoint('unknown')
+
+
+class AdmissionTests(unittest.TestCase):
+    def registry(self, **entry):
+        import json, tempfile, pathlib
+        path = pathlib.Path(tempfile.mkdtemp()) / 'sources.json'
+        path.write_text(json.dumps({'sources': [{'id': 'tsetmc', **entry}]}), encoding='utf-8')
+        return path
+
+    def test_shipped_registry_blocks_collection(self):
+        from v4invest.sources import fetch
+        for source in ('tsetmc', 'codal'):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, 'not admitted'):
+                fetch(source, 'فملی')
+
+    def test_requires_enabled_and_reviewed_terms(self):
+        from v4invest.sources import require_admitted
+        for entry in ({}, {'enabled': True}, {'access_terms_verified': True},
+                      {'enabled': 'true', 'access_terms_verified': True}):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                require_admitted('tsetmc', self.registry(**entry))
+        with self.assertRaisesRegex(ValueError, 'not in the source registry'):
+            require_admitted('codal', self.registry(enabled=True, access_terms_verified=True))
+        require_admitted('tsetmc', self.registry(enabled=True, access_terms_verified=True))

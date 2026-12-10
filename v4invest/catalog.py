@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .store import initialize, save_snapshot
+from .store import initialize, migrate, save_snapshot
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS catalog_observations (
@@ -39,7 +39,7 @@ def utc_stamp(value: str) -> str:
 
 def initialize_catalog(db: sqlite3.Connection) -> None:
     initialize(db)
-    db.executescript(SCHEMA)
+    migrate(db, 'catalog', [SCHEMA])
 
 
 def _record(row: dict) -> dict:

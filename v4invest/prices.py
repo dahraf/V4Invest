@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .catalog import utc_stamp
-from .store import initialize, save_snapshot
+from .store import initialize, migrate, save_snapshot
 
 # Tehran has used a fixed UTC+03:30 offset since daylight saving ended in 2022.
 MARKET_TZ = timezone(timedelta(hours=3, minutes=30))
@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS price_time_idx
 
 def initialize_prices(db: sqlite3.Connection) -> None:
     initialize(db)
-    db.executescript(SCHEMA)
+    migrate(db, 'prices', [SCHEMA])
 
 
 def _decimal(value, field: str, *, integer: bool = False) -> str | None:
