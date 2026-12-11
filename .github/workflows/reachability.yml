@@ -20,3 +20,21 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
+      - name: Normalize the public BrsApi sample with this branch (temporary)
+        run: |
+          curl -s -m 30 -o sample.json https://brsapi.ir/Api/Tsetmc/Sample/Api_FreeBourseWebService.json
+          python3 - <<'PY'
+          import json, sqlite3, tempfile
+          from pathlib import Path
+          from v4invest import brsapi
+          payload = json.load(open('sample.json', encoding='utf-8-sig'))
+          observed = '2026-12-09T10:15:00+00:00'
+          out = brsapi.normalize(payload, observed, brsapi.trading_day_of(Path('none'), payload, observed))
+          print({k: len(v) for k, v in out.items() if isinstance(v, list)}, out['skipped'])
+          store = Path(tempfile.mkdtemp())
+          path = brsapi.write_day(store, payload, observed)
+          print('stored bytes', path.stat().st_size)
+          db = sqlite3.connect(':memory:')
+          print(brsapi.build(store, db))
+          print(db.execute("select count(*), count(distinct instrument_id) from price_observations").fetchone())
+          PY

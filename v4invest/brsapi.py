@@ -1,15 +1,21 @@
 """BrsApi.ir adapter: one all-symbols snapshot of the Tehran markets per trading day.
 
 BrsApi states that it serves TSETMC data for every Bourse and Farabourse symbol and needs a free
-key. The snapshot has today's prices, volume, value, trade count, individual/institutional volumes
-and counts, market value, shares, reported EPS/P/E and free float, but no history, ISIN or TSETMC
-instrument code. History therefore grows one trading day per collection.
+key. The snapshot has the TSETMC instrument code (`id`), ISIN, today's prices, volume, value, trade
+count, individual/institutional volumes and counts, market value, shares, reported EPS/P/E and the
+order book, but no trade date and no history. History therefore grows one trading day per collection.
+
+Trade date: the response carries none, so a snapshot counts as the observation's market day only if
+it was taken Saturday to Wednesday (Tehran) and differs from the last stored day; an unchanged
+snapshot means the market did not trade (holiday). A row's own `ltd`, if a future response has it,
+wins.
 
     BRSAPI_KEY=... python -m v4invest.brsapi collect --out store/brsapi   # writes YYYY-MM-DD.json.gz
     python -m v4invest.brsapi build --store store/brsapi --db data/live.sqlite3
 
-The daily file holds the raw response exactly as received (minus nothing; the key is never part of
-it) plus the observation time, so the database can always be rebuilt from evidence.
+The daily file holds the raw response without the five order-book levels (not used, two thirds of the
+size), plus the observation time and the trade date assigned, so the database can always be rebuilt.
+The key is never part of it.
 """
 import argparse
 import gzip
@@ -33,7 +39,7 @@ from .quotes import import_quotes, initialize_quotes
 from .sources import MAX_BYTES, NoRedirect, require_admitted
 
 SOURCE_ID = 'brsapi'
-ENDPOINT = 'https://BrsApi.ir/FreeTsetmcBourseApi/TsetmcApi.php'
+ENDPOINT = 'https://Api.BrsApi.ir/Tsetmc/AllSymbols.php'  # base moved from BrsApi.ir/Api on 1405/02/05
 EVIDENCE_URL = ENDPOINT  # the key is a credential and never stored
 _DIGITS = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
 
@@ -101,16 +107,30 @@ def trade_date(value) -> date | None:
         return None
 
 
-def instrument_id(symbol: str) -> str:
-    return f'brs:{symbol}'
+def instrument_id(row: dict, symbol: str) -> str:
+    """TSETMC instrument code when given (stable across renames), else the symbol."""
+    code = _text(row.get('id')) if isinstance(row.get('id'), str) else (
+        str(row['id']) if isinstance(row.get('id'), int) and not isinstance(row.get('id'), bool) else None)
+    return f'tse:{code}' if code and code.isdigit() else f'brs:{symbol}'
 
 
-def normalize(payload, observed_at: str) -> dict:
-    """Split one snapshot into contract rows. Rows that fail a check are left out and counted."""
+DEPTH = {f'{k}{n}' for k in ('zd', 'qd', 'pd', 'zo', 'qo', 'po') for n in range(1, 6)}
+WEEKLY_CLOSED = (3, 4)  # Thursday, Friday
+
+
+def fingerprint(payload) -> str:
+    """What changes when the market trades: per symbol trade count, volume and closing price."""
+    rows = sorted((str(r.get('l18')), str(r.get('tno')), str(r.get('tvol')), str(r.get('pc'))) for r in _rows(payload))
+    return json.dumps(rows, ensure_ascii=False)
+
+
+def normalize(payload, observed_at: str, day: date | None = None) -> dict:
+    """Split one snapshot into contract rows. `day` is the trade date for rows without `ltd`.
+    Rows that fail a check are left out and counted."""
     market_day = datetime.fromisoformat(observed_at).astimezone(MARKET_TZ).date()
     out = {'catalog': [], 'prices': [], 'flows': [], 'quotes': [],
            'skipped': {'no_symbol': 0, 'duplicate_symbol': 0, 'no_trade_date': 0, 'future_date': 0,
-                       'no_close': 0, 'range_dropped': 0, 'flows_unbalanced': 0}}
+                       'no_close': 0, 'not_traded': 0, 'range_dropped': 0, 'flows_unbalanced': 0}}
     seen = set()
     for row in _rows(payload):
         symbol, name = _text(row.get('l18')), _text(row.get('l30'))
@@ -121,21 +141,24 @@ def normalize(payload, observed_at: str) -> dict:
             out['skipped']['duplicate_symbol'] += 1
             continue
         seen.add(symbol)
-        iid = instrument_id(symbol)
+        iid = instrument_id(row, symbol)
         entry = {'instrument_id': iid, 'symbol': symbol, 'name': name, 'aliases': []}
+        isin = _text(row.get('isin'))
+        if isin and len(isin) == 12 and isin.isalnum():
+            entry['isin'] = isin.upper()
         if _text(row.get('m')):
             entry['market'] = _text(row.get('m'))
         if _text(row.get('cs')):
             entry['sector'] = _text(row.get('cs'))
         out['catalog'].append(entry)
-        day = trade_date(row.get('ltd'))
-        if day is None:
+        row_day = trade_date(row.get('ltd')) if row.get('ltd') else day
+        if row_day is None:
             out['skipped']['no_trade_date'] += 1
             continue
-        if day > market_day:
+        if row_day > market_day:
             out['skipped']['future_date'] += 1
             continue
-        stamp = day.isoformat()
+        stamp = row_day.isoformat()
         price = {'instrument_id': iid, 'trade_date': stamp, 'currency': 'IRR', 'adjustment': 'unadjusted',
                  'open': _price(row.get('pf')), 'high': _price(row.get('pmax')), 'low': _price(row.get('pmin')),
                  'close': _price(row.get('pc')), 'last': _price(row.get('pl')),
@@ -143,6 +166,9 @@ def normalize(payload, observed_at: str) -> dict:
                  'value': _price(row.get('tval'))}
         if price['close'] is None:
             out['skipped']['no_close'] += 1
+            continue
+        if price['trade_count'] == '0' or price['volume'] == '0':
+            out['skipped']['not_traded'] += 1  # listed but no trade that day: no price row for it
             continue
         low, high = price['low'], price['high']
         if low and high:
@@ -182,11 +208,11 @@ def normalize(payload, observed_at: str) -> dict:
     return out
 
 
-def load(db: sqlite3.Connection, payload, observed_at: str) -> dict:
+def load(db: sqlite3.Connection, payload, observed_at: str, day: date | None = None) -> dict:
     """Import one snapshot; returns counts."""
     initialize_all(db)
     initialize_quotes(db)
-    data = normalize(payload, observed_at)
+    data = normalize(payload, observed_at, day)
     if data['catalog']:
         import_catalog(db, SOURCE_ID, EVIDENCE_URL, observed_at, data['catalog'])
     for rows, importer in ((data['prices'], import_prices), (data['flows'], import_flows),
@@ -198,16 +224,37 @@ def load(db: sqlite3.Connection, payload, observed_at: str) -> dict:
 
 # --- daily store ----------------------------------------------------------------------------
 
-def write_day(store: Path, payload, observed_at: str) -> Path | None:
-    """Keep the snapshot if it contains trades from the observation's market day."""
+def _read(path: Path) -> dict:
+    with gzip.open(path, 'rt', encoding='utf-8') as handle:
+        return json.load(handle)
+
+
+def trading_day_of(store: Path, payload, observed_at: str) -> date | None:
+    """The market day this snapshot records, or None when it shows no new trading."""
     market_day = datetime.fromisoformat(observed_at).astimezone(MARKET_TZ).date()
-    days = {trade_date(r.get('ltd')) for r in _rows(payload)}
-    if market_day not in days:
-        return None  # holiday or weekend: no trades today, nothing new
+    dated = {trade_date(r.get('ltd')) for r in _rows(payload) if r.get('ltd')}
+    if dated:
+        return market_day if market_day in dated else None
+    if market_day.weekday() in WEEKLY_CLOSED:
+        return None
+    earlier = sorted(p for p in store.glob('*.json.gz') if p.name < f'{market_day.isoformat()}.json.gz')
+    if earlier and fingerprint(_read(earlier[-1])['payload']) == fingerprint(payload):
+        return None  # same numbers as the last stored day: no trading today (holiday)
+    return market_day
+
+
+def write_day(store: Path, payload, observed_at: str) -> Path | None:
+    """Keep the snapshot if it records trading on the observation's market day."""
+    day = trading_day_of(store, payload, observed_at)
+    if day is None:
+        return None
     store.mkdir(parents=True, exist_ok=True)
-    path = store / f'{market_day.isoformat()}.json.gz'
+    path = store / f'{day.isoformat()}.json.gz'
+    slim = [{k: v for k, v in r.items() if k not in DEPTH} if isinstance(r, dict) else r for r in
+            (payload if isinstance(payload, list) else _rows(payload))]
     body = json.dumps({'source_id': SOURCE_ID, 'source_url': EVIDENCE_URL, 'observed_at': observed_at,
-                       'payload': payload}, ensure_ascii=False, separators=(',', ':'))
+                       'trade_date': day.isoformat(), 'depth_removed': True, 'payload': slim},
+                      ensure_ascii=False, separators=(',', ':'))
     with gzip.open(path, 'wt', encoding='utf-8', compresslevel=9) as handle:
         handle.write(body)
     return path
@@ -216,9 +263,9 @@ def write_day(store: Path, payload, observed_at: str) -> Path | None:
 def build(store: Path, db: sqlite3.Connection) -> dict:
     totals = {'days': 0, 'prices': 0}
     for path in sorted(store.glob('*.json.gz')):
-        with gzip.open(path, 'rt', encoding='utf-8') as handle:
-            day = json.load(handle)
-        counts = load(db, day['payload'], day['observed_at'])
+        day = _read(path)
+        assigned = date.fromisoformat(day['trade_date']) if day.get('trade_date') else None
+        counts = load(db, day['payload'], day['observed_at'], assigned)
         totals['days'] += 1
         totals['prices'] += counts['prices']
     return totals
@@ -259,7 +306,7 @@ def main() -> None:
     if args.command == 'collect':
         observed = datetime.now(timezone.utc).isoformat()
         payload = fetch(os.environ.get('BRSAPI_KEY', ''))
-        data = normalize(payload, observed)
+        data = normalize(payload, observed, trading_day_of(args.out, payload, observed))
         print(f"symbols={len(data['catalog'])} priced={len(data['prices'])} flows={len(data['flows'])} "
               f"skipped={data['skipped']}")
         path = write_day(args.out, payload, observed)
