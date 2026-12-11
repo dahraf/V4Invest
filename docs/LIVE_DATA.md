@@ -26,7 +26,8 @@ and count, market value, shares, exchange-reported EPS and P/E, price limits and
 levels. No trade date, history, rial values for client-type flows, corporate actions or statements.
 
 The trade date is assigned at collection: the Tehran market day if the snapshot was taken Saturday
-to Wednesday and differs from the last stored day (an unchanged snapshot means a holiday). Symbols
+to Wednesday after 12:45 Tehran (trading runs 09:00 to 12:30; earlier snapshots are intraday and are
+never stored) and differs from the last stored day (an unchanged snapshot means a holiday). Symbols
 with no trade that day get no price row. The order-book levels are dropped before storing.
 
 ## Pipeline
