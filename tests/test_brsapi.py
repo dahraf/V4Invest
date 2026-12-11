@@ -74,6 +74,44 @@ class NormalizeTest(unittest.TestCase):
                 brsapi.normalize(payload, OBSERVED)
 
 
+class SnapshotWithoutDateTest(unittest.TestCase):
+    """The live response has no `ltd`: the store assigns the market day."""
+
+    def live(self, symbol='نمونه۱', code='111', **extra):
+        r = row(symbol, id=code, isin='IRO1NMNH0001', zd1=5, qd1=100, pd1=1040, **extra)
+        del r['ltd']
+        return r
+
+    def test_code_isin_and_assigned_day(self):
+        out = brsapi.normalize([self.live()], OBSERVED, DAY)
+        self.assertEqual(out['catalog'][0]['instrument_id'], 'tse:111')
+        self.assertEqual(out['catalog'][0]['isin'], 'IRO1NMNH0001')
+        self.assertEqual(out['prices'][0]['trade_date'], '2026-12-09')
+        self.assertEqual(brsapi.normalize([self.live()], OBSERVED)['skipped']['no_trade_date'], 1)
+
+    def test_untraded_symbol_gets_no_price_row(self):
+        out = brsapi.normalize([self.live(tno=0, tvol=0)], OBSERVED, DAY)
+        self.assertEqual(out['prices'], [])
+        self.assertEqual(out['skipped']['not_traded'], 1)
+
+    def test_weekend_and_unchanged_snapshot_store_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            friday = '2026-12-11T10:00:00+00:00'
+            self.assertIsNone(brsapi.write_day(store, [self.live()], friday))
+            path = brsapi.write_day(store, [self.live()], OBSERVED)
+            saved = json.loads(gzip.open(path, 'rt', encoding='utf-8').read())
+            self.assertEqual(saved['trade_date'], '2026-12-09')
+            self.assertNotIn('zd1', saved['payload'][0])
+            saturday = '2026-12-12T10:00:00+00:00'
+            self.assertIsNone(brsapi.write_day(store, [self.live()], saturday))  # holiday: same numbers
+            self.assertIsNotNone(brsapi.write_day(store, [self.live(tno=41, tvol=5100)], saturday))
+            db = sqlite3.connect(':memory:')
+            self.assertEqual(brsapi.build(store, db)['days'], 2)
+            self.assertEqual([r['trade_date'] for r in price_history(db, 'brsapi', 'tse:111')],
+                             ['2026-12-09', '2026-12-12'])
+
+
 class StoreTest(unittest.TestCase):
     def test_store_skips_days_without_trades_and_rebuilds(self):
         with tempfile.TemporaryDirectory() as tmp:

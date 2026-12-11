@@ -10,12 +10,24 @@ not answer foreign IPs at all (tested from a GitHub runner on 2026-12-10). Circu
 filter is not allowed. BrsApi publishes a free keyed API that serves TSETMC data for every Bourse
 and Farabourse symbol, and it answers GitHub runners.
 
+## Endpoint and terms
+
+`https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=…` (base moved from `BrsApi.ir/Api` on 1405/02/05;
+announcements: https://brsapi.ir/category/api-updates/). Terms on the key-request page: one key per
+person; no reselling the data as an API; free plans not from Google Sheets, Cloudflare Workers,
+Supabase and similar; no proxies or CORS relays; daily quota in the panel, 300 requests per 5 minutes,
+at least 300 ms between requests. We send one request per trading day from GitHub Actions.
+
 ## What one snapshot holds
 
-All symbols, today only: open/high/low/close/last, volume, value, trade count, individual and
-institutional buy/sell volume and count, market value, shares, exchange-reported EPS and P/E, free
-float, price limits and five levels of best bids/asks. No history, ISIN, TSETMC code, rial values
-for client-type flows, corporate actions or financial statements.
+About 1,200 instruments (shares, funds, rights), today only: TSETMC code (`id`), ISIN, sector,
+open/high/low/close/last, volume, value, trade count, individual and institutional buy/sell volume
+and count, market value, shares, exchange-reported EPS and P/E, price limits and five order-book
+levels. No trade date, history, rial values for client-type flows, corporate actions or statements.
+
+The trade date is assigned at collection: the Tehran market day if the snapshot was taken Saturday
+to Wednesday and differs from the last stored day (an unchanged snapshot means a holiday). Symbols
+with no trade that day get no price row. The order-book levels are dropped before storing.
 
 ## Pipeline
 
@@ -30,8 +42,8 @@ for client-type flows, corporate actions or financial statements.
 
 | BrsApi | Contract |
 | --- | --- |
-| `l18`, `l30`, `m`, `cs` | catalog: symbol, name, market, sector; id `brs:<symbol>` |
-| `ltd` (Jalali) | trade date; rows dated after the observation's market day are dropped |
+| `id`, `isin`, `l18`, `l30`, `cs` | catalog: id `tse:<code>` (else `brs:<symbol>`), ISIN, symbol, name, sector |
+| (none) | trade date assigned at collection; a row's own `ltd`, if present, wins |
 | `pf`, `pmax`, `pmin`, `pc`, `pl`, `tvol`, `tval`, `tno` | prices (unadjusted, IRR) |
 | `Buy_/Sell_ I/N _Volume`, `Buy_/Sell_CountI/N` | flows by volume; kept only if bought = sold |
 | `mv`, `z`, `eps`, `pe`, `ff`, `py`, `tmin`, `tmax`, `bvol` | `quotes.py` market-reported figures |
@@ -47,5 +59,6 @@ the score notes it.
 - History starts on the first collected day. Trend and risk metrics need 20 to 200 trading days, so
   scores stay partly `insufficient_data` for the first months.
 - Prices are unadjusted until a corporate-action source exists; a capital increase looks like a drop.
-- Symbol renames create a new instrument id.
-- BrsApi publishes no terms or rate limits; the site credits BrsApi and TSETMC.
+- The site credits BrsApi and TSETMC.
+- If the first collection happens on a holiday that falls Saturday to Wednesday, that one day is
+  mislabelled; later holidays are detected by comparison.
