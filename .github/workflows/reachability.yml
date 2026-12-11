@@ -20,11 +20,22 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
-      - name: Read BrsApi public documentation pages (links and API URL patterns only)
+      - name: Read BrsApi sample response shape and update notices
         run: |
-          for u in https://api.brsapi.ir/ https://brsapi.ir/ https://api.brsapi.ir/Panel/panel.html; do
-            echo "== $u"
-            curl -s -m 20 -o page.html -w 'status=%{http_code} bytes=%{size_download}\n' "$u" || true
-            grep -oiE '(href|src)="[^"]+"' page.html | sort -u | head -60 || true
-            grep -oiE 'https?://[A-Za-z0-9./_-]*brsapi[A-Za-z0-9./_?=&-]*' page.html | sed -E 's/key=[^&"]*/key=x/' | sort -u | head -40 || true
+          curl -s -m 20 -o sample.json -w 'sample status=%{http_code} bytes=%{size_download}\n' https://brsapi.ir/Api/Tsetmc/Sample/Api_FreeBourseWebService.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('sample.json', encoding='utf-8-sig'))
+          print('top type', type(d).__name__, 'len', len(d))
+          first = d[0] if isinstance(d, list) else d
+          if isinstance(d, dict):
+              print('top keys', list(d)[:20])
+              lst = next((v for v in d.values() if isinstance(v, list)), None)
+              first = lst[0] if lst else d
+          print('fields', json.dumps({k: (type(v).__name__, str(v)[:25]) for k, v in first.items()}, ensure_ascii=False))
+          PY
+          for u in https://brsapi.ir/category/api-updates/ https://brsapi.ir/tsetmc-exchange-free-bourse-api-key-request/; do
+            echo "== $u"; curl -s -m 20 "$u" -o p.html
+            python3 -c "import re,html;t=open('p.html',encoding='utf-8').read();t=re.sub(r'(?s)<(script|style).*?</\\1>','',t);t=html.unescape(re.sub(r'<[^>]+>',' ',t));print(' '.join(t.split())[:3500])"
+            grep -oiE 'https?://[A-Za-z0-9./_-]*brsapi[A-Za-z0-9./_?=&-]*\.php[A-Za-z0-9./_?=&-]*' p.html | sed -E 's/key=[^&"]*/key=x/' | sort -u
           done
