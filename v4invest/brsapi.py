@@ -23,7 +23,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -116,6 +116,9 @@ def instrument_id(row: dict, symbol: str) -> str:
 
 DEPTH = {f'{k}{n}' for k in ('zd', 'qd', 'pd', 'zo', 'qo', 'po') for n in range(1, 6)}
 WEEKLY_CLOSED = (3, 4)  # Thursday, Friday
+# Continuous trading ends 12:30 Tehran; closing prices settle shortly after. Snapshots taken earlier
+# are intraday and never stored as the day's record.
+SETTLED_AFTER = time(12, 45)
 
 
 def fingerprint(payload) -> str:
@@ -231,7 +234,10 @@ def _read(path: Path) -> dict:
 
 def trading_day_of(store: Path, payload, observed_at: str) -> date | None:
     """The market day this snapshot records, or None when it shows no new trading."""
-    market_day = datetime.fromisoformat(observed_at).astimezone(MARKET_TZ).date()
+    local = datetime.fromisoformat(observed_at).astimezone(MARKET_TZ)
+    market_day = local.date()
+    if local.time() < SETTLED_AFTER:
+        return None  # before the close settles: intraday numbers, not the day's record
     dated = {trade_date(r.get('ltd')) for r in _rows(payload) if r.get('ltd')}
     if dated:
         return market_day if market_day in dated else None
@@ -310,7 +316,10 @@ def main() -> None:
         print(f"symbols={len(data['catalog'])} priced={len(data['prices'])} flows={len(data['flows'])} "
               f"skipped={data['skipped']}")
         path = write_day(args.out, payload, observed)
-        print(f'stored {path}' if path else 'no trades on this market day; nothing stored')
+        local = datetime.fromisoformat(observed).astimezone(MARKET_TZ)
+        reason = ('market still open or closing prices not settled (before 12:45 Tehran)'
+                  if local.time() < SETTLED_AFTER else 'no trading on this market day')
+        print(f'stored {path}' if path else f'{reason}; nothing stored')
     else:
         args.db.parent.mkdir(parents=True, exist_ok=True)
         if args.db.exists():

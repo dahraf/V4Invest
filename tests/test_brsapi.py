@@ -94,6 +94,11 @@ class SnapshotWithoutDateTest(unittest.TestCase):
         self.assertEqual(out['prices'], [])
         self.assertEqual(out['skipped']['not_traded'], 1)
 
+    def test_intraday_snapshot_is_not_stored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(brsapi.write_day(Path(tmp), [self.live()], '2026-12-09T08:00:00+00:00'))  # 11:30
+            self.assertIsNotNone(brsapi.write_day(Path(tmp), [self.live()], '2026-12-09T09:20:00+00:00'))  # 12:50
+
     def test_weekend_and_unchanged_snapshot_store_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp)
