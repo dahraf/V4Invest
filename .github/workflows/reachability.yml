@@ -20,6 +20,7 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
+      - uses: actions/checkout@v4
       - name: Normalize the public BrsApi sample with this branch (temporary)
         run: |
           curl -s -m 30 -o sample.json https://brsapi.ir/Api/Tsetmc/Sample/Api_FreeBourseWebService.json
