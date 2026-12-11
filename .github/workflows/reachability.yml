@@ -20,3 +20,11 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
+      - name: Read BrsApi public documentation pages (links and API URL patterns only)
+        run: |
+          for u in https://api.brsapi.ir/ https://brsapi.ir/ https://api.brsapi.ir/Panel/panel.html; do
+            echo "== $u"
+            curl -s -m 20 -o page.html -w 'status=%{http_code} bytes=%{size_download}\n' "$u" || true
+            grep -oiE '(href|src)="[^"]+"' page.html | sort -u | head -60 || true
+            grep -oiE 'https?://[A-Za-z0-9./_-]*brsapi[A-Za-z0-9./_?=&-]*' page.html | sed -E 's/key=[^&"]*/key=x/' | sort -u | head -40 || true
+          done
