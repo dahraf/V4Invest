@@ -1,7 +1,7 @@
 name: Source reachability
 
-# One request per host to see whether GitHub-hosted runners can reach Iranian sources.
-# Records HTTP status and timing only; no response body is stored or uploaded.
+# Temporary probe: read BrsApi's public docs for the services we do not use yet, then call each
+# once with our key to learn its shape. Prints shapes only; the key is masked.
 on:
   workflow_dispatch:
 
@@ -11,12 +11,42 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
-      - name: Probe public landing pages (one request each)
+      - name: Read public docs
         run: |
-          echo "runner public IP country: $(curl -s -m 10 https://ipinfo.io/country || echo unknown)"
-          for url in https://www.tsetmc.com/ https://cdn.tsetmc.com/ https://codal.ir/ https://search.codal.ir/ https://www.tse.ir/ https://www.ifb.ir/; do
-            result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
-            echo "$url -> ${result:-failed}"
-          done
+          python3 - <<'PY'
+          import re, time, html, urllib.request
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'V4Invest/0.1 (research; read-only)'}), timeout=30) as r:
+                      return r.read().decode('utf-8', 'replace')
+              except Exception as e:
+                  return ''
+          seen, queue, pages = set(), ['https://brsapi.ir/', 'https://brsapi.ir/sitemap.xml', 'https://brsapi.ir/page-sitemap.xml', 'https://brsapi.ir/post-sitemap.xml'], {}
+          while queue and len(seen) < 120:
+              u = queue.pop(0)
+              if u in seen: continue
+              seen.add(u); t = get(u); time.sleep(0.4)
+              for l in re.findall(r'https://brsapi\.ir/[^"\'<>\s#?]*', t):
+                  l = l.rstrip('/') + '/'
+                  if l not in seen and not re.search(r'\.(png|jpg|svg|css|js|webp|woff2?)/$', l) and '/wp-' not in l and '/tag/' not in l and '/author/' not in l:
+                      queue.append(l)
+              if 'Api.BrsApi.ir/' in t or 'api.brsapi.ir/' in t:
+                  pages[u] = t
+          print('crawled', len(seen))
+          eps = set()
+          for u, t in pages.items():
+              text = html.unescape(re.sub(r'<[^>]+>', ' ', re.sub(r'(?s)<(script|style).*?</\1>', ' ', t)))
+              text = re.sub(r'\s+', ' ', text)
+              found = set(re.findall(r'(?:Api|api)\.(?:BrsApi|brsapi)\.ir/\s*[A-Za-z_]+/\s*(?:v\d/\s*)?[A-Za-z_]+\s*\.php', text))
+              new = {re.sub(r'\s', '', f) for f in found} - eps
+              if not new: continue
+              eps |= new
+              print('=====', u, sorted(new))
+              for f in sorted(new):
+                  name = f.split('/')[-1].split('.')[0]
+                  for m in list(re.finditer(re.escape(name), text))[:1]:
+                      print('   ', text[max(0, m.start()-100): m.start()+1400].replace('Free', 'F'))
+          print('ALL', sorted(eps))
+          PY
