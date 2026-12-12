@@ -17,7 +17,7 @@ from .catalog import utc_stamp
 from .corporate_actions import adjusted_history, initialize_actions
 from .flows import flow_history, flow_summary, initialize_flows
 from .fundamentals import initialize_fundamentals, latest_fact, trailing_twelve_months
-from .prices import freshness, initialize_prices, price_history
+from .prices import best_history, freshness, initialize_prices
 from .quotes import latest_quote
 from .store import migrate
 
@@ -78,7 +78,7 @@ def initialize_scoring(db: sqlite3.Connection) -> None:
 def _series(db, price_source, action_source, instrument_id, as_of):
     """Adjusted closes when an action source resolves cleanly, else unadjusted, with notes."""
     notes = []
-    raw = price_history(db, price_source, instrument_id, as_of=as_of)
+    raw = best_history(db, price_source, instrument_id, as_of=as_of)
     rows = [(r['trade_date'], float(Decimal(r['close'])), r) for r in raw if not r['conflict']]
     if len(rows) < len(raw):
         notes.append('conflicting price days excluded')
@@ -90,6 +90,9 @@ def _series(db, price_source, action_source, instrument_id, as_of):
             notes.append(f"adjusted for {len(adjusted['events_applied'])} corporate action(s)")
         else:
             notes.append('corporate actions unresolved; unadjusted prices used')
+    elif rows and rows[0][2].get('adjustment') == 'adjusted':
+        tail = sum(1 for _, _, r in rows if r.get('adjustment') != 'adjusted')
+        notes.append('source-adjusted prices' + (f'; last {tail} day(s) unadjusted' if tail else ''))
     else:
         notes.append('no corporate-action source; unadjusted prices used')
     return rows, notes

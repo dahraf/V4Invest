@@ -160,6 +160,19 @@ def price_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
             for _, observed, record, same_time, versions, url, snapshot in rows]
 
 
+def best_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
+                 as_of: str | None = None) -> list[dict]:
+    """Adjusted history where the source has it, continued by unadjusted days after its last
+    adjusted day (a corporate action inside that tail is not yet reflected). Rows keep their
+    `adjustment` field so callers can say which basis they used."""
+    adjusted = price_history(db, source_id, instrument_id, adjustment='adjusted', as_of=as_of)
+    raw = price_history(db, source_id, instrument_id, as_of=as_of)
+    if not adjusted:
+        return raw
+    last = adjusted[-1]['trade_date']
+    return adjusted + [r for r in raw if r['trade_date'] > last]
+
+
 def freshness(db: sqlite3.Connection, source_id: str, instrument_id: str, *, now: str,
               max_age_days: int, adjustment: str = 'unadjusted', market: str | None = None) -> dict:
     """Age in trading days when a market calendar covers the gap, otherwise in calendar days.

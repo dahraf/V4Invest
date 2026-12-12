@@ -16,7 +16,7 @@ from pathlib import Path
 from .catalog import normalize
 from .dossier import build
 from .market import coverage, overview
-from .prices import price_history
+from .prices import best_history
 from .scoring import PROFILES, score_all
 from .search import _candidates, search
 
@@ -60,7 +60,7 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
             dossier = build(db, record['symbol'], price_source=price_source, action_source=action_source, profile=profile,
                             scores=scores[profile], hits=hits)
             if dossier.get('found'):
-                history = price_history(db, price_source, dossier['instrument_id'])[-120:]
+                history = best_history(db, price_source, dossier['instrument_id'])[-120:]
                 dossier['chart'] = [{'d': r['trade_date'], 'c': r['close']} for r in history if not r['conflict']]
             _write(out / 'data' / 'dossier' / f'{file}-{profile}.json', dossier)
             files += 1
