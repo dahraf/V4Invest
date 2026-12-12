@@ -20,19 +20,41 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
-      - name: Read BrsApi service documentation (text only)
+      - name: Try each BrsApi service once with our key (shape and access only, temporary)
+        env:
+          BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
         run: |
-          for u in bourse-api-history-webservice bourse-api-candlestick-webservice bourse-api-symbol-webservice bourse-api-codal-webservice bourse-api-shareholder-webservice bourse-api-index-webservice; do
-            echo "=================== $u"
-            curl -s -m 25 "https://brsapi.ir/$u/" -o p.html
-            python3 -c "
-          import re,html,sys
-          t=open('p.html',encoding='utf-8').read()
-          urls=sorted(set(re.sub(r'key=[^&\"<]*','key=x',m) for m in re.findall(r'https?://Api\.BrsApi\.ir/[^\"<\s]+',t,re.I)))
-          print('URLS', urls)
-          t=re.sub(r'(?s)<(script|style|nav|header|footer).*?</\\1>','',t)
-          t=html.unescape(re.sub(r'<[^>]+>',' ',t)); t=' '.join(t.split())
-          i=t.find('اطلاعیه‌ها دسته') ; i=t.rfind('پنل کاربری اطلاعیه‌ها')
-          print(t[i+20:i+6000])
-          "
-          done
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.parse, urllib.error
+          key = os.environ['BRSAPI_KEY']
+          calls = [('History price', 'https://Api.BrsApi.ir/Tsetmc/History.php', {'type': 0, 'l18': 'فملی'}),
+                   ('History flows', 'https://Api.BrsApi.ir/Tsetmc/History.php', {'type': 1, 'l18': 'فملی'}),
+                   ('Candle adjusted', 'https://Api.BrsApi.ir/Tsetmc/Candlestick.php', {'type': 3, 'l18': 'فملی'}),
+                   ('Symbol', 'https://Api.BrsApi.ir/Tsetmc/Symbol.php', {'l18': 'فملی'}),
+                   ('Shareholder', 'https://Api.BrsApi.ir/Tsetmc/Shareholder.php', {'l18': 'فملی'}),
+                   ('Index', 'https://Api.BrsApi.ir/Tsetmc/Index.php', {'type': 1}),
+                   ('Codal', 'https://api.brsapi.ir/Codal/v2/Announcement.php', {'l18': 'فملی'})]
+          def shape(x, depth=0):
+              if isinstance(x, list):
+                  return f'list[{len(x)}] of ' + (shape(x[0], depth + 1) if x else '-')
+              if isinstance(x, dict):
+                  return '{' + ', '.join(f'{k}:' + (shape(v, depth + 1) if isinstance(v, (list, dict)) and depth < 2 else repr(str(v)[:30])) for k, v in list(x.items())[:45]) + '}'
+              return repr(str(x)[:30])
+          for name, url, params in calls:
+              q = urllib.parse.urlencode({'key': key, **params})
+              req = urllib.request.Request(f'{url}?{q}', headers={'Accept': 'application/json', 'User-Agent': 'V4Invest/0.1 (research; read-only)'})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      body = r.read(); status = r.status
+              except urllib.error.HTTPError as e:
+                  body = e.read(); status = e.code
+              except Exception as e:
+                  print(f'## {name}: error {type(e).__name__}'); continue
+              text = body.decode('utf-8-sig', 'replace').replace(key, 'KEY')
+              try:
+                  d = json.loads(text); print(f'## {name}: {status} {len(body)} bytes'); print('   ', shape(d)[:2500])
+                  if isinstance(d, list) and d: print('    last:', json.dumps(d[-1], ensure_ascii=False)[:300])
+              except ValueError:
+                  print(f'## {name}: {status} non-JSON {len(body)} bytes: {text[:300]!r}')
+              time.sleep(2)
+          PY
