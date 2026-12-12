@@ -1,64 +1,31 @@
 name: Source reachability
 
-# Temporary probe: call each BrsApi market-wide service once with our key to learn its shape.
-# Prints shapes only; the key is masked.
+# Temporary: run the market-wide collector once and push its files to a scratch branch.
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Codal parameter docs
-        run: |
-          python3 - <<'PY'
-          import re, html, urllib.request
-          t = urllib.request.urlopen(urllib.request.Request('https://brsapi.ir/bourse-api-codal-webservice/', headers={'User-Agent': 'V4Invest/0.1 (research; read-only)'}), timeout=30).read().decode()
-          text = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', re.sub(r'(?s)<(script|style).*?</\1>', ' ', t))))
-          i = text.find('نام پارامتر')
-          print(text[i:i+3500])
-          PY
-      - name: Call each market-wide service once
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Collect into a scratch store
         env:
           BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
+        run: python -m v4invest.brsapi_market collect --store sample/brsapi
+      - name: Push the sample
         run: |
-          python3 - <<'PY'
-          import json, os, time, urllib.request, urllib.parse, urllib.error
-          key = os.environ['BRSAPI_KEY']
-          B = 'https://Api.BrsApi.ir/'
-          calls = [('Index1', B + 'Tsetmc/Index.php', {'type': 1}), ('Index2', B + 'Tsetmc/Index.php', {'type': 2}),
-                   ('Index3', B + 'Tsetmc/Index.php', {'type': 3}), ('Nav', B + 'Tsetmc/Nav.php', {}),
-                   ('Option', B + 'Tsetmc/Option.php', {}), ('IME Futures', B + 'IME/Futures.php', {}),
-                   ('IME Option', B + 'IME/Option.php', {}), ('IME Certificate', B + 'IME/Certificate.php', {}),
-                   ('IME Fund', B + 'IME/Fund.php', {}), ('IME Physical', B + 'IME/Physical.php', {}),
-                   ('Commodity', B + 'Market/Commodity.php', {}),
-                   ('Codal', 'https://api.brsapi.ir/Codal/v2/Announcement.php', {})]
-          def shape(x, depth=0):
-              if isinstance(x, list):
-                  return f'list[{len(x)}] of ' + (shape(x[0], depth + 1) if x else '-')
-              if isinstance(x, dict):
-                  return '{' + ', '.join(f'{k}:' + (shape(v, depth + 1) if isinstance(v, (list, dict)) and depth < 3 else repr(str(v)[:40])) for k, v in list(x.items())[:60]) + '}'
-              return repr(str(x)[:40])
-          for name, url, params in calls:
-              q = urllib.parse.urlencode({'key': key, **params})
-              req = urllib.request.Request(f'{url}?{q}', headers={'Accept': 'application/json', 'User-Agent': 'V4Invest/0.1 (research; read-only)'})
-              try:
-                  with urllib.request.urlopen(req, timeout=60) as r:
-                      body = r.read(); status = r.status
-              except urllib.error.HTTPError as e:
-                  body = e.read(); status = e.code
-              except Exception as e:
-                  print(f'## {name}: error {type(e).__name__}'); continue
-              text = body.decode('utf-8-sig', 'replace').replace(key, 'KEY')
-              try:
-                  d = json.loads(text); print(f'## {name}: {status} {len(body)} bytes'); print('   ', shape(d)[:3000])
-                  items = d if isinstance(d, list) else next((v for v in d.values() if isinstance(v, list)), []) if isinstance(d, dict) else []
-                  for it in items[:2]: print('    item:', json.dumps(it, ensure_ascii=False)[:900])
-              except ValueError:
-                  print(f'## {name}: {status} non-JSON {len(body)} bytes: {text[:300]!r}')
-              time.sleep(2)
-          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q --orphan claude/market-sample
+          git rm -rq --cached .
+          git add sample
+          git commit -qm 'sample'
+          git push -qf origin claude/market-sample
