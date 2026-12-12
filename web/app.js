@@ -84,6 +84,7 @@ async function api(path) {
   const get = async (file) => { const r = await fetch(file); return { ok: r.ok, data: r.ok ? await r.json() : { error: 'not found' } }; };
   if (url.pathname === '/api/meta') return get('data/meta.json');
   if (url.pathname === '/api/market') return get(`data/market-${profile}.json`);
+  if (url.pathname === '/api/markets') return get('data/markets.json');
   if (!q.trim()) return { ok: false, data: { error: 'q is required' } };
   const results = await staticSearch(q);
   if (url.pathname === '/api/search') return { ok: true, data: results };
@@ -110,15 +111,85 @@ $('theme').addEventListener('click', () => {
   localStorage.setItem('v4i-theme', document.documentElement.dataset.theme);
 });
 
+// ---- Markets: indices, world commodities, IME, options and the Codal feed ----------------
+const faDigits = (s) => String(s ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+const numOr = (v, f = fa) => (v == null || v === '' || isNaN(Number(v)) ? '—' : f.format(Number(v)));
+const pctOr = (v) => (v == null || isNaN(Number(v)) ? '—' : (Number(v) > 0 ? '+' : '') + fa1.format(Number(v)) + '٪');
+function rowsInto(id, rows, cells, empty = 'هنوز داده‌ای جمع نشده است.') {
+  const body = $(id).tBodies[0];
+  if (!rows.length) { const tr = el('tr'), td = el('td', empty); td.colSpan = 9; tr.append(td); body.replaceChildren(tr); return; }
+  body.replaceChildren(...rows.map((r) => { const tr = el('tr'); tr.append(...cells(r)); return tr; }));
+}
+const td = (text, cls) => el('td', text, cls);
+const tdNum = (text, cls) => el('td', text, `num ${cls || ''}`);
+function codalItem(a) {
+  const li = el('li');
+  const title = el('span');
+  if (typeof a.link === 'string' && a.link.startsWith('https://codal.ir/')) {
+    const link = el('a', a.title); link.href = a.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; title.append(link);
+  } else title.textContent = a.title || '';
+  li.append(el('strong', a.l18 || ''), title, el('span', `${faDigits(a.date_send)} ${faDigits((a.time_send || '').slice(0, 5))}`, 'muted'));
+  return li;
+}
+let markets = null;
+async function loadMarkets() {
+  $('status').textContent = 'در حال بارگذاری بازارها…';
+  try {
+    const r = await api('/api/markets'); if (!r.ok) throw new Error();
+    markets = r.data; $('status').textContent = ''; renderMarkets(); $('markets').hidden = false;
+  } catch { $('status').textContent = 'داده‌ی بازارها هنوز جمع نشده است.'; }
+}
+function renderMarkets() {
+  const ix = markets.indices || {}, tse = ix.tse || {}, ifb = ix.ifb || {};
+  $('m-indices').replaceChildren(
+    stat('شاخص کل بورس', numOr(tse.index, fa1), tone(Number(tse.index_change))),
+    stat('تغییر شاخص کل', tse.index_change == null ? '—' : (Number(tse.index_change) > 0 ? '+' : '') + fa1.format(Number(tse.index_change)), tone(Number(tse.index_change))),
+    stat('شاخص هم‌وزن', numOr(tse.index_equalWeight, fa1), tone(Number(tse.index_equalWeight_change))),
+    stat('شاخص فرابورس', numOr(ifb.index, fa1), tone(Number(ifb.index_change))),
+    stat('ارزش معاملات بورس + فرابورس (ریال)', compact.format((Number(tse.tval) || 0) + (Number(ifb.tval) || 0))));
+  const hist = (ix.tse_history || []).filter((p) => p.v != null).map((p) => ({ d: p.d, c: p.v }));
+  const box = $('m-tse-chart'); box.replaceChildren();
+  if (hist.length > 1) chartInto(box, hist); else box.textContent = 'با جمع شدن روزها نمودار کامل می‌شود.';
+  rowsInto('m-selected', ix.selected || [], (r) => [td(r.name), tdNum(numOr(r.index, fa1)), tdNum(pctOr(r.index_change_percent), tone(Number(r.index_change_percent)))]);
+  const com = (markets.commodity && markets.commodity.groups) || [];
+  rowsInto('m-commodity', com.flatMap((g) => g.items), (r) => [td(r.name), tdNum(numOr(r.price, fa1)), tdNum(pctOr(r.change_percent), tone(Number(r.change_percent)))]);
+  const cert = markets.ime_certificate || { rows: [] };
+  $('m-cert-day').textContent = cert.rows.length ? `آخرین به‌روزرسانی: ${faDigits(cert.rows[0].date_update)}` : '';
+  rowsInto('m-cert', cert.rows, (r) => [td(r.commodity), td(r.contract_description, 'small'), tdNum(numOr(r.pl)), tdNum(pctOr(r.plp), tone(Number(r.plp))), tdNum(numOr(r.tval))]);
+  rowsInto('m-fund', (markets.ime_fund || { rows: [] }).rows, (r) => {
+    const sym = el('td', null, 'sym'); sym.append(el('strong', r.l18), el('span', r.l30 || ''));
+    return [sym, tdNum(numOr(r.pc)), tdNum(pctOr(r.pcp), tone(Number(r.pcp))), tdNum(r.tval ? compact.format(Number(r.tval)) : '—'), tdNum(r.mv ? compact.format(Number(r.mv)) : '—')];
+  });
+  rowsInto('m-futures', (markets.ime_futures || { rows: [] }).rows, (r) => [td(r.contract_description, 'small'), tdNum(numOr(r.pl)), tdNum(pctOr(r.plp), tone(Number(r.plp))), tdNum(numOr(r.interest_open)), tdNum(numOr(r.tvol))]);
+  const phys = markets.ime_physical || { rows: [] };
+  $('m-phys-day').textContent = phys.rows.length ? `روز معامله: ${faDigits(phys.rows[0].date_trade)} · ${fa.format(phys.count)} عرضه` : '';
+  rowsInto('m-phys', phys.rows, (r) => [td(r.l30), td(r.producer, 'small'), td(r.type_contract, 'small'), tdNum(numOr(r.pc)),
+    tdNum(numOr(r.volume_offer)), tdNum(numOr(r.demand)), tdNum(numOr(r.volume_contract)), tdNum(r.tval ? compact.format(Number(r.tval)) : '—')]);
+  const opt = markets.option || { rows: [] };
+  $('m-opt-day').textContent = opt.contracts ? `${fa.format(opt.contracts)} قرارداد در بورس و فرابورس` : '';
+  rowsInto('m-opt', opt.rows, (r) => {
+    const base = el('td', null, 'sym'); const a = el('a', r.base); a.href = `#/s/${encodeURIComponent(r.base)}`; base.append(a);
+    return [base, tdNum(`${fa.format(r.calls)} / ${fa.format(r.puts)}`), tdNum(compact.format(r.open_interest)), tdNum(compact.format(r.value))];
+  });
+  renderCodal();
+}
+function renderCodal() {
+  const q = norm($('m-codal-q').value || '');
+  const rows = ((markets && markets.codal && markets.codal.rows) || []).filter((a) => !q || norm(`${a.l18 || ''} ${a.title || ''} ${a.l30 || ''}`).includes(q));
+  $('m-codal').replaceChildren(...(rows.length ? rows.slice(0, 150).map(codalItem) : [el('li', 'اطلاعیه‌ای پیدا نشد.')]));
+}
+$('m-codal-q').addEventListener('input', renderCodal);
+
 const SOURCE_NAME = { brsapi: 'BrsApi.ir (برگرفته از TSETMC)' };
 api('/api/meta').then((r) => {
-  const m = r.data; $('demo').hidden = !m.demo;
+  const m = r.data; $('demo').hidden = !m.demo; $('nav-markets').hidden = !m.markets;
   const c = m.coverage;
   if (!m.demo && c && c.last_trade_date) {
     const day = (t) => new Date(t).toLocaleDateString('fa-IR');
     $('live').textContent = `داده‌ی واقعی بازار از ${SOURCE_NAME[m.price_source] || m.price_source} · آخرین روز معاملاتی: ${day(c.last_trade_date)}`
-      + ` · ${fa.format(c.trading_days)} روز معاملاتی از ${day(c.first_trade_date)} جمع شده است`
-      + (c.trading_days < 60 ? '؛ امتیاز روند و ریسک تا جمع شدن تاریخچه ناقص می‌ماند' : '')
+      + (c.snapshot_days != null
+        ? ` · ${fa.format(c.snapshot_days)} روز معاملاتی برای همه‌ی نمادها جمع شده و تاریخچه‌ی کامل (تعدیل‌شده) برای ${fa.format(c.instruments_with_history)} نماد دریافت شده است؛ روزانه حدود ۱۸ نماد دیگر اضافه می‌شود`
+        : ` · ${fa.format(c.trading_days)} روز معاملاتی از ${day(c.first_trade_date)} جمع شده است`)
       + '. این سامانه ابزار تحقیق است، نه توصیه‌ی خرید یا فروش.';
     $('live').hidden = false;
   }
@@ -181,7 +252,7 @@ function render(d) {
   $('d-name').textContent = id.name;
   $('d-meta').textContent = [id.sector, id.instrument_type === 'stock' ? 'سهم' : id.instrument_type, `منبع: ${[...new Set(id.records.map((r) => r.source_id))].join('، ')}`].filter(Boolean).join(' · ');
   const stance = s ? s.stance : 'insufficient_data';
-  $('d-stance').textContent = STANCE[stance]; $('d-stance').className = `stance ${stance}`;
+  $('d-stance').textContent = STANCE[stance] + (s && s.preliminary ? ' (اولیه)' : ''); $('d-stance').className = `stance ${stance}`;
   $('d-composite').textContent = s && s.composite != null ? fa1.format(s.composite) + ' از ۱۰۰' : '—';
   $('d-confidence').textContent = s ? fa.format(s.confidence) + '٪' : '—';
   $('d-price').textContent = d.prices ? rial(d.prices.last.close) + ' ریال' : '—';
@@ -232,6 +303,27 @@ function render(d) {
     });
   } else { const tr = el('tr'); tr.append(el('td', 'هنوز دریافت نشده است')); ht.append(tr); }
 
+  const boards = d.boards || [];
+  $('boards-card').hidden = !boards.length;
+  $('boards').tBodies[0].replaceChildren(...boards.map((b) => {
+    const tr = el('tr');
+    tr.append(el('td', b.symbol), el('td', b.price == null ? '—' : fa.format(Number(b.price)), 'num'),
+      el('td', b.value == null ? '—' : fa.format(Math.round(Number(b.value) / 1e9)) + ' میلیارد ریال', 'num'));
+    return tr;
+  }));
+
+  const codalRows = d.codal || [];
+  $('d-codal-card').hidden = !codalRows.length; $('d-codal').replaceChildren(...codalRows.map(codalItem));
+  const options = d.options || [];
+  $('d-options-card').hidden = !options.length;
+  rowsInto('d-options', options, (o) => [td(o.l18), td(o.type === 'call' ? 'خرید' : 'فروش'), tdNum(numOr(o.price_strike)),
+    td(`${faDigits(o.date_end)} (${fa.format(Number(o.day_remain) || 0)} روز)`, 'small'), tdNum(numOr(o.pc)), tdNum(numOr(o.interest_open)),
+    tdNum(o.tval ? compact.format(Number(o.tval)) : '—')]);
+  const physical = d.ime_physical || [];
+  $('d-physical-card').hidden = !physical.length;
+  rowsInto('d-physical', physical, (p) => [td(p.l30), td(p.type_contract, 'small'), tdNum(numOr(p.pc)),
+    tdNum(`${numOr(p.volume_contract)} ${p.unit || ''}`), tdNum(p.tval ? compact.format(Number(p.tval)) : '—')]);
+
   const fl = $('flows'); fl.replaceChildren();
   if (d.flows) {
     fl.append(...(d.flows.individual_net_inflow != null
@@ -261,13 +353,19 @@ function render(d) {
 function reason(r) {
   if (REASON[r]) return REASON[r];
   if (r.startsWith('earnings yield from exchange-reported EPS')) return 'بازده سود از EPS گزارش‌شده در بورس حساب شده، نه از صورت‌های مالی حسابرسی‌شده';
+  let x = r.match(/^liquidity from (\d+) trading day\(s\)$/);
+  if (x) return `نقدشوندگی از ${fa.format(Number(x[1]))} روز معاملاتی حساب شده`;
+  x = r.match(/^flows from (\d+) trading day\(s\)$/);
+  if (x) return `جریان پول از ${fa.format(Number(x[1]))} روز معاملاتی حساب شده`;
+  if (r.startsWith('preliminary:')) return 'امتیاز اولیه: تاریخچه‌ی قیمت هنوز کامل نیست و اطمینان پایین است. با پر شدن تاریخچه دقیق‌تر می‌شود.';
   const m = r.match(/^source-adjusted prices(?:; last (\d+) day\(s\) unadjusted)?$/);
   if (m) return 'قیمت‌ها تعدیل‌شده (افزایش سرمایه و سود نقدی) از منبع' + (m[1] ? `؛ ${fa.format(Number(m[1]))} روز آخر هنوز تعدیل نشده` : '');
   return r;
 }
 
-function chart(points) {
-  const box = $('chart'); box.replaceChildren();
+function chart(points) { chartInto($('chart'), points); }
+function chartInto(box, points) {
+  box.replaceChildren();
   if (points.length < 2) { box.textContent = 'داده‌ی کافی برای نمودار نیست.'; return; }
   const values = points.map((p) => Number(p.c)), min = Math.min(...values), max = Math.max(...values);
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), line = document.createElementNS(ns, 'polyline');
@@ -291,7 +389,11 @@ function go(symbol) { location.hash = `#/s/${encodeURIComponent(symbol)}`; }
 
 function route() {
   const m = location.hash.match(/^#\/s\/(.+)$/);
-  if (m) {
+  $('markets').hidden = true;
+  if (location.hash === '#/markets') {
+    $('market').hidden = true; $('dossier').hidden = true; $('nav-sep').hidden = false; $('nav-current').textContent = 'بازارها و کدال';
+    loadMarkets();
+  } else if (m) {
     const symbol = decodeURIComponent(m[1]);
     $('market').hidden = true; $('nav-sep').hidden = false; $('nav-current').textContent = symbol;
     load(symbol);
@@ -385,7 +487,7 @@ function renderTable() {
       localStorage.setItem(WATCH_KEY, JSON.stringify([...watch])); renderTable();
     });
     const sym = el('td', null, 'sym'); sym.append(el('strong', r.symbol), el('span', r.name || ''));
-    const scoreCell = el('td'); scoreCell.append(el('span', `${STANCE[r.stance]}${r.composite != null ? ' · ' + fa.format(Math.round(r.composite)) : ''}`, `badge ${r.stance}`));
+    const scoreCell = el('td'); scoreCell.append(el('span', `${STANCE[r.stance]}${r.preliminary ? ' (اولیه)' : ''}${r.composite != null ? ' · ' + fa.format(Math.round(r.composite)) : ''}`, `badge ${r.stance}`));
     const sparkCell = el('td'); if (r.spark.length > 1) sparkCell.append(sparkline(r.spark));
     const cell = (text, cls) => el('td', text, `num ${cls || ''}`);
     const starCell = el('td'); starCell.append(star);

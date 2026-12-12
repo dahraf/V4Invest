@@ -80,10 +80,36 @@ Codal service (also 20 a day) is not used yet.
 Scoring and the site use `prices.best_history`: adjusted history, continued by the unadjusted
 daily snapshots after its last day; the score notes how many tail days are unadjusted.
 
+## Market-wide services and Codal (`v4invest/brsapi_market.py`)
+
+Each answers for the whole market in one request, so both daily runs (13:45 and 17:15 Tehran, after
+the stock and commodity exchanges close) cost about a dozen requests:
+
+| Service | Stored as `brsapi/market/<day>/` | Shown |
+| --- | --- | --- |
+| `Tsetmc/Index.php` type 1, 2, 3 | `index_tse`, `index_ifb`, `index_selected` | headline and selected indices; the TSE index chart grows one day per run |
+| `Market/Commodity.php` | `commodity` | world precious and base metals and energy (USD) |
+| `IME/Certificate.php`, `Fund.php`, `Futures.php`, `Option.php`, `Physical.php` | `ime_*` | gold and commodity certificates, commodity funds, futures, options by category, the physical market's trades |
+| `Tsetmc/Option.php` | `option` | equity options by underlying; each dossier lists the options on that symbol |
+| `Codal/v2/Announcement.php` | `brsapi/codal/announcements.json.gz` | newest announcements, 9 pages of 20 a run, merged by tracing number, about six months kept; each dossier lists its own |
+
+Order books are dropped before storing (about 200 KB a day compressed). The dossier also lists the
+physical-market sales whose producer or supplier is the company (matched by name). `Tsetmc/Nav.php`
+(ETF NAV) and `Transaction.php` need one request per symbol and are not used yet. The site's
+«بازارها و کدال» page shows all of it.
+
+## Duplicate boards
+
+TSETMC lists the block, odd-lot and wholesale boards of a share as separate symbols with a trailing
+digit (فملی2, فملی3); their ISIN keeps the company code and ends 0002-0004 instead of 0001. The
+market table and search show one row per company; a dossier lists its other boards
+(`catalog.secondary_listings`).
+
 ## Limits to know
 
 - About 18 instruments a day get full history and a profile, most traded first (the top 200 in
-  about 11 trading days); until then their scores rely on the daily snapshots only.
+  about 11 trading days); until then their scores rely on the daily snapshots only and are marked
+  preliminary («اولیه»).
 - The site credits BrsApi and TSETMC.
 - If the first collection happens on a holiday that falls Saturday to Wednesday, that one day is
   mislabelled; later holidays are detected by comparison.

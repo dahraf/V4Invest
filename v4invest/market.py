@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from .catalog import utc_stamp
+from .catalog import secondary_listings, utc_stamp
 from .fundamentals import latest_fact, trailing_twelve_months
 from .prices import best_history
 from .quotes import latest_quote
@@ -27,7 +27,12 @@ def coverage(db: sqlite3.Connection, price_source: str) -> dict:
     """What the published data covers: trading days held, first and last day, last observation."""
     row = db.execute('''SELECT COUNT(DISTINCT trade_date), MIN(trade_date), MAX(trade_date), MAX(observed_at)
         FROM price_observations WHERE source_id=?''', (price_source,)).fetchone()
-    return {'trading_days': row[0], 'first_trade_date': row[1], 'last_trade_date': row[2], 'observed_at': row[3]}
+    daily = db.execute('''SELECT COUNT(DISTINCT trade_date), MIN(trade_date) FROM price_observations
+        WHERE source_id=? AND adjustment != ?''', (price_source, 'adjusted')).fetchone()
+    full = db.execute('''SELECT COUNT(DISTINCT instrument_id) FROM price_observations
+        WHERE source_id=? AND adjustment = ?''', (price_source, 'adjusted')).fetchone()
+    return {'trading_days': row[0], 'first_trade_date': row[1], 'last_trade_date': row[2], 'observed_at': row[3],
+            'snapshot_days': daily[0], 'first_snapshot_date': daily[1], 'instruments_with_history': full[0]}
 
 
 def _change(closes: list[Decimal], n: int) -> float | None:
@@ -67,11 +72,22 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
             'value': last.get('value'), 'volume': last.get('volume'),
             'market_cap': market_cap, 'pe': pe,
             'spark': [str(c) for c in closes[-30:]],
-            'stance': scored['stance'], 'composite': scored['composite'], 'confidence': scored['confidence'],
+            'stance': scored['stance'], 'preliminary': bool(scored.get('preliminary')), 'composite': scored['composite'], 'confidence': scored['confidence'],
             'freshness': scored['freshness']['state'], 'adjusted': bool(action_source),
         }
         row.update({key: _change(closes, n) for key, n in WINDOWS.items()})
+        if row['change_1d'] is None and quote and quote.get('yesterday_close') and quote['trade_date'] == last['trade_date']:
+            row['change_1d'] = float(price / Decimal(quote['yesterday_close']) - 1)  # the exchange's previous close
         rows.append(row)
+    # One row per company: a secondary board (block, odd lot, wholesale) folds into its main board.
+    folded = secondary_listings([{'instrument_id': iid, **catalog[iid]} for iid in catalog])
+    by_id = {r['instrument_id']: r for r in rows}
+    for row in rows:
+        main = by_id.get(folded.get(row['instrument_id']))
+        if main:
+            main.setdefault('boards', []).append(
+                {k: row[k] for k in ('instrument_id', 'symbol', 'price', 'value', 'last_trade_date')})
+    rows = [r for r in rows if r['instrument_id'] not in folded or folded[r['instrument_id']] not in by_id]
     rows.sort(key=lambda r: (-(float(r['market_cap']) if r['market_cap'] else -1), r['symbol']))
     for rank, row in enumerate(rows, start=1):
         row['rank'] = rank

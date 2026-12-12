@@ -21,7 +21,7 @@ from .prices import best_history, freshness, initialize_prices
 from .quotes import latest_quote
 from .store import migrate
 
-MODEL_VERSION = 'v4score-0.1'
+MODEL_VERSION = 'v4score-0.2'
 MIN_PEERS = 5
 TRADING_DAYS_PER_YEAR = 240
 
@@ -52,6 +52,10 @@ PROFILES = {
 }
 STANCE_BANDS = (35.0, 65.0)  # composite <= 35: sell candidate, >= 65: buy candidate
 MIN_WEIGHT, MIN_CONFIDENCE = 0.6, 50
+# Below those, a stance is still given as *preliminary* when enough is known to say something
+# (for example valuation, liquidity and flows from the first daily snapshots), and says so.
+PRELIMINARY_WEIGHT, PRELIMINARY_CONFIDENCE = 0.3, 15
+PRELIMINARY_BANDS = (30.0, 70.0)  # a preliminary stance needs a clearer composite
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS score_runs (
@@ -128,8 +132,10 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
                   else (float(Decimal(r['close']) * Decimal(r['volume'])) if r.get('volume') is not None else None)
                   for _, _, r in rows[-60:]]
         values = [v for v in values if v is not None]
-        if len(values) >= 20:
+        if values:
             m['median_value_60d'] = median(values)
+            if len(values) < 20:
+                notes.append(f'liquidity from {len(values)} trading day(s)')
     price = float(Decimal(rows[-1][2]['close'])) if rows else None
     fid = fact_instrument_id or instrument_id
     eps = trailing_twelve_months(db, fid, 'eps', as_of=as_of)
@@ -160,7 +166,9 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
     if ocf and net and Decimal(net['value']) > 0:
         m['operating_cash_conversion'] = float(Decimal(ocf['value']) / Decimal(net['value']))
     flows = flow_summary(flow_history(db, instrument_id, as_of=as_of))
-    if flows and flows['days'] >= 10:
+    if flows and flows['days'] < 10:
+        notes.append(f"flows from {flows['days']} trading day(s)")
+    if flows:
         if flows['buyer_power'] is not None:
             m['buyer_power_20d'] = float(Decimal(flows['buyer_power']))
         if m['median_value_60d'] and flows['individual_net_inflow'] is not None:
@@ -236,7 +244,8 @@ def _evaluate(db, data, price_source, instrument_id, *, profile, stamp, freshnes
         names = [n for n, spec in METRICS.items() if spec[0] == dim]
         have = [metric_scores[n]['score'] for n in names if n in metric_scores]
         coverage = len(have) / len(names)
-        dimensions[dim] = {'score': round(sum(have) / len(have), 1) if have and coverage >= 0.5 else None,
+        # A dimension is scored from what it has; its coverage lowers confidence instead.
+        dimensions[dim] = {'score': round(sum(have) / len(have), 1) if have else None,
                            'coverage': round(coverage, 2)}
     fresh = freshness(db, price_source, instrument_id, now=stamp, max_age_days=freshness_days, market=market)
     confidence = 100 * sum(d['coverage'] for d in dimensions.values()) / len(DIMENSIONS)
@@ -255,12 +264,19 @@ def _evaluate(db, data, price_source, instrument_id, *, profile, stamp, freshnes
     weight = sum(used.values())
     composite = round(sum(dimensions[d]['score'] * w for d, w in used.items()) / weight, 1) if weight else None
     reasons = []
-    if composite is None or weight < MIN_WEIGHT or confidence < MIN_CONFIDENCE:
+    full = composite is not None and weight >= MIN_WEIGHT and confidence >= MIN_CONFIDENCE
+    preliminary = (not full and composite is not None and weight >= PRELIMINARY_WEIGHT
+                   and confidence >= PRELIMINARY_CONFIDENCE)
+    if not full and not preliminary:
         stance = 'insufficient_data'
-        reasons.append(f'scored weight {weight:.2f} (needs {MIN_WEIGHT}), confidence {confidence} (needs {MIN_CONFIDENCE})')
+        reasons.append(f'scored weight {weight:.2f} (needs {PRELIMINARY_WEIGHT}), '
+                       f'confidence {confidence} (needs {PRELIMINARY_CONFIDENCE})')
     else:
-        stance = 'buy_candidate' if composite >= STANCE_BANDS[1] else (
-            'sell_candidate' if composite <= STANCE_BANDS[0] else 'hold')
+        if preliminary:
+            reasons.append(f'preliminary: scored weight {weight:.2f} and confidence {confidence} '
+                           f'are below {MIN_WEIGHT} and {MIN_CONFIDENCE}')
+        low, high = PRELIMINARY_BANDS if preliminary else STANCE_BANDS
+        stance = 'buy_candidate' if composite >= high else ('sell_candidate' if composite <= low else 'hold')
         liquidity = dimensions['liquidity']['score']
         if stance == 'buy_candidate' and liquidity is not None and liquidity < 20:
             stance = 'hold'; reasons.append('capped at hold: low liquidity')
@@ -271,7 +287,7 @@ def _evaluate(db, data, price_source, instrument_id, *, profile, stamp, freshnes
     weaknesses = [f"{k} {v['score']:.0f}" for k, v in ranked[:3] if v['score'] <= 40]
     result = {
         'instrument_id': instrument_id, 'price_source': price_source, 'as_of': stamp, 'profile': profile,
-        'model_version': MODEL_VERSION, 'stance': stance, 'composite': composite, 'confidence': confidence,
+        'model_version': MODEL_VERSION, 'stance': stance, 'preliminary': preliminary, 'composite': composite, 'confidence': confidence,
         'dimensions': dimensions, 'metrics': metric_scores, 'strengths': strengths, 'weaknesses': weaknesses,
         'reasons': reasons + penalties + own['notes'], 'freshness': fresh, 'price': own['price'],
         'last_trade_date': own['last_trade_date'], 'universe_size': len(universe),

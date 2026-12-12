@@ -101,7 +101,7 @@ class ScoringTests(unittest.TestCase):
         score(self.db, 'px', 'up', as_of=AS_OF, record=True)
         score(self.db, 'px', 'up', as_of=AS_OF, record=True)
         self.assertEqual(self.db.execute('SELECT COUNT(*), MIN(model_version) FROM score_runs').fetchone(),
-                         (1, 'v4score-0.1'))
+                         (1, 'v4score-0.2'))
 
     def test_profiles_and_unknown_instrument(self):
         for profile in ('value', 'momentum'):

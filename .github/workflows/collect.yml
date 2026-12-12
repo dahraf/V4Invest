@@ -1,11 +1,14 @@
 name: Collect market data
 
-# Once per trading day after the close: one BrsApi request for all symbols, stored as a gzip file
-# on the `data` branch (history grows one day at a time), then the site is rebuilt.
+# Twice per trading day: after the stock market's close (all symbols, per-symbol history,
+# market-wide services) and after the commodity exchange's close (market-wide services again and
+# the newest Codal announcements). Stored as gzip files on the `data` branch, then the site is
+# rebuilt.
 # Needs the BRSAPI_KEY repository secret. Days without trades (holidays) store nothing.
 on:
   schedule:
     - cron: '15 10 * * 0,1,2,3,6'  # 13:45 Tehran, Saturday to Wednesday
+    - cron: '45 13 * * 0,1,2,3,6'  # 17:15 Tehran, after the commodity exchange closes
   workflow_dispatch:
     inputs:
       history_budget:
@@ -55,6 +58,10 @@ jobs:
           BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
           BRSAPI_HISTORY_BUDGET: ${{ inputs.history_budget || '80' }}
         run: python -m v4invest.brsapi_history refresh --store store/brsapi
+      - name: Market-wide services and Codal announcements
+        env:
+          BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
+        run: python -m v4invest.brsapi_market collect --store store/brsapi
       - id: save
         name: Commit the new day
         working-directory: store

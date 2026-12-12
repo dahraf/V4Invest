@@ -22,6 +22,10 @@ CREATE INDEX IF NOT EXISTS catalog_time_idx
     ON catalog_observations(source_id, instrument_id, observed_at DESC);
 '''
 OPTIONAL_FIELDS = ('isin', 'market', 'instrument_type', 'sector', 'industry', 'name_en')
+# A share listed on more than one board keeps its company code in the ISIN and changes the last
+# digits: 0001 is the main board; 0002-0004 are the block, odd-lot and wholesale boards
+# (TSETMC shows them with a trailing digit, such as فملی2 or فملی3).
+SECONDARY_BOARDS = ('0002', '0003', '0004')
 _TRANSLATION = str.maketrans('يىك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'ییک01234567890123456789')
 
 
@@ -36,6 +40,25 @@ def utc_stamp(value: str) -> str:
     if stamp.utcoffset() is None:
         raise ValueError('Timezone is required')
     return stamp.astimezone(timezone.utc).isoformat()
+
+
+def main_board_isin(isin: str | None) -> str | None:
+    """The main-board ISIN of a share listed on a secondary board, else None."""
+    if isinstance(isin, str) and len(isin) == 12 and isin.startswith('IRO') and isin[-4:] in SECONDARY_BOARDS:
+        return isin[:8] + '0001'
+    return None
+
+
+def secondary_listings(records) -> dict[str, str]:
+    """instrument_id -> main-board instrument_id, for secondary-board records whose main board
+    is also present. `records` holds catalog records with instrument_id and isin."""
+    by_isin = {r['isin']: r['instrument_id'] for r in records if r.get('isin')}
+    out = {}
+    for r in records:
+        main = by_isin.get(main_board_isin(r.get('isin')))
+        if main and main != r['instrument_id']:
+            out[r['instrument_id']] = main
+    return out
 
 
 def initialize_catalog(db: sqlite3.Connection) -> None:
