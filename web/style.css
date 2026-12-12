@@ -111,3 +111,17 @@ td.num, th.num { text-align: end; direction: ltr; unicode-bidi: plaintext; }
 .spark { width: 100px; height: 30px; display: block; direction: ltr; }
 .spark polyline { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
 .spark.up polyline { stroke: var(--good); } .spark.down polyline { stroke: var(--bad); }
+
+.crumbs a + a { margin-inline-start: 14px; }
+.feed { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; }
+.feed li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.feed li strong { white-space: nowrap; }
+.feed li a { color: inherit; }
+.feed li .muted { white-space: nowrap; font-size: .8rem; }
+#m-codal-q { width: 100%; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+.small-chart { height: 90px; }
+@media (max-width: 520px) { .feed li { grid-template-columns: 1fr; } }
+.small-chart svg { height: 90px; }
+#markets .scroll { max-height: 420px; overflow-y: auto; }
+#markets .table-card { margin-top: 14px; }
+#markets thead th { position: sticky; top: 0; background: var(--surface); }

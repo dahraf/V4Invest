@@ -38,7 +38,7 @@ ends drift against Gregorian dates).
 `flows.py`: daily individual/institutional buy/sell volume, value and count; volumes must balance. Summary:
 individual net inflow and buyer power (average individual buy ticket ÷ average sell ticket).
 
-## V4Score — `v4invest/scoring.py` (`v4score-0.1`)
+## V4Score — `v4invest/scoring.py` (`v4score-0.2`)
 
 | Dimension | Metrics |
 |---|---|
@@ -50,12 +50,15 @@ individual net inflow and buyer power (average individual buy ticket ÷ average 
 | flow | buyer power, individual net inflow ÷ traded value (20 days) |
 
 Each metric is a percentile against the other instruments of the same price source when at least 5 have it,
-otherwise a documented absolute band. A dimension needs half its metrics. Profiles weight dimensions
+otherwise a documented absolute band. A dimension is scored from the metrics it has (0.2: no longer needs
+half); its coverage lowers confidence. Liquidity and flows use the days available and say how many. Profiles weight dimensions
 (`balanced`, `value`, `momentum`). Confidence starts from coverage and is reduced for stale prices, conflicting
 facts and unresolved or missing corporate-action adjustment.
 
-Stance: `buy_candidate` (composite ≥ 65), `hold`, `sell_candidate` (≤ 35), or `insufficient_data` when the
-scored weight is below 0.6 or confidence below 50. A buy is capped at hold for very low liquidity or
+Stance: `buy_candidate` (composite ≥ 65), `hold`, `sell_candidate` (≤ 35). When the scored weight is below
+0.6 or confidence below 50 but at least 0.3 and 15, the stance is given with `preliminary: true` (shown as
+«اولیه») with wider bands (buy ≥ 70, sell ≤ 30), typically from the first daily snapshots: valuation, liquidity and flows without price history.
+Below that it is `insufficient_data`. A buy is capped at hold for very low liquidity or
 trailing losses. Results list strengths, weaknesses and reasons. `record=True` stores the run with its model
 version and `as_of` in `score_runs`, so outcomes can later be evaluated point-in-time against a benchmark.
 

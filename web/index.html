@@ -21,7 +21,8 @@
 
   <main>
     <nav class="crumbs" aria-label="مسیر">
-      <a href="#/" id="nav-market">بازار</a>
+      <a href="#/" id="nav-market">سهام</a>
+      <a href="#/markets" id="nav-markets" hidden>بازارها و کدال</a>
       <span id="nav-sep" hidden>‹</span>
       <span id="nav-current" aria-current="page"></span>
     </nav>
@@ -89,6 +90,29 @@
       </section>
     </section>
 
+    <section id="markets" hidden aria-labelledby="markets-title">
+      <h1 id="markets-title" class="visually-hidden">بازارها و کدال</h1>
+      <div class="stats" id="m-indices"></div>
+      <div class="movers">
+        <section class="card"><h2>شاخص کل بورس (روزهای جمع‌شده)</h2><div id="m-tse-chart" class="chart small-chart"></div></section>
+        <section class="card"><h2>شاخص‌های منتخب</h2><table id="m-selected"><tbody></tbody></table></section>
+        <section class="card"><h2>بازار جهانی (دلار)</h2><table id="m-commodity"><tbody></tbody></table></section>
+      </div>
+      <section class="card table-card"><h2>طلا و گواهی سپرده‌ی کالایی</h2><p class="muted small" id="m-cert-day"></p>
+        <div class="scroll"><table id="m-cert"><thead><tr><th>کالا</th><th>قرارداد</th><th class="num">قیمت پایانی (ریال)</th><th class="num">تغییر</th><th class="num">ارزش (هزار ریال)</th></tr></thead><tbody></tbody></table></div></section>
+      <section class="card table-card"><h2>صندوق‌های کالایی و طلا</h2>
+        <div class="scroll"><table id="m-fund"><thead><tr><th>نماد</th><th class="num">قیمت (ریال)</th><th class="num">تغییر</th><th class="num">ارزش معاملات</th><th class="num">ارزش بازار</th></tr></thead><tbody></tbody></table></div></section>
+      <section class="card table-card"><h2>معاملات آتی بورس کالا</h2>
+        <div class="scroll"><table id="m-futures"><thead><tr><th>قرارداد</th><th class="num">قیمت</th><th class="num">تغییر</th><th class="num">موقعیت باز</th><th class="num">حجم</th></tr></thead><tbody></tbody></table></div></section>
+      <section class="card table-card"><h2>بازار فیزیکی بورس کالا</h2><p class="muted small" id="m-phys-day"></p>
+        <div class="scroll"><table id="m-phys"><thead><tr><th>کالا</th><th>تولیدکننده</th><th>نوع</th><th class="num">قیمت</th><th class="num">عرضه</th><th class="num">تقاضا</th><th class="num">معامله</th><th class="num">ارزش (هزار ریال)</th></tr></thead><tbody></tbody></table></div></section>
+      <section class="card table-card"><h2>بازار اختیار معامله (بر اساس دارایی پایه)</h2><p class="muted small" id="m-opt-day"></p>
+        <div class="scroll"><table id="m-opt"><thead><tr><th>دارایی پایه</th><th class="num">خرید / فروش</th><th class="num">موقعیت باز</th><th class="num">ارزش معاملات (ریال)</th></tr></thead><tbody></tbody></table></div></section>
+      <section class="card table-card"><h2>آخرین اطلاعیه‌های کدال</h2>
+        <input id="m-codal-q" type="search" placeholder="فیلتر بر اساس نماد یا عنوان (مثلاً افزایش سرمایه)" aria-label="فیلتر اطلاعیه‌ها">
+        <ul id="m-codal" class="feed"></ul></section>
+    </section>
+
     <article id="dossier" hidden>
       <header class="dossier-head">
         <div>
@@ -134,9 +158,26 @@
           <h2>سهامداران عمده</h2>
           <table id="holders"><tbody></tbody></table>
         </section>
+        <section class="card" id="boards-card" hidden>
+          <h2>تابلوهای دیگر همین سهم</h2>
+          <p class="small">بلوکی، خُرد یا عمده. همین شرکت است و در جدول بازار جدا شمرده نمی‌شود.</p>
+          <table id="boards"><thead><tr><th>نماد</th><th>قیمت (ریال)</th><th>ارزش معاملات</th></tr></thead><tbody></tbody></table>
+        </section>
         <section class="card">
           <h2>شاخص‌ها</h2>
           <table id="metrics"><thead><tr><th>شاخص</th><th>مقدار</th><th>امتیاز</th></tr></thead><tbody></tbody></table>
+        </section>
+        <section class="card wide" id="d-codal-card" hidden>
+          <h2>اطلاعیه‌های کدال</h2>
+          <ul id="d-codal" class="feed"></ul>
+        </section>
+        <section class="card wide" id="d-options-card" hidden>
+          <h2>اختیار معامله روی این نماد</h2>
+          <div class="scroll"><table id="d-options"><thead><tr><th>قرارداد</th><th>نوع</th><th class="num">قیمت اعمال</th><th>سررسید</th><th class="num">قیمت</th><th class="num">موقعیت باز</th><th class="num">ارزش معاملات</th></tr></thead><tbody></tbody></table></div>
+        </section>
+        <section class="card wide" id="d-physical-card" hidden>
+          <h2>فروش در بورس کالا (آخرین روز)</h2>
+          <div class="scroll"><table id="d-physical"><thead><tr><th>کالا</th><th>نوع قرارداد</th><th class="num">قیمت</th><th class="num">حجم معامله</th><th class="num">ارزش (هزار ریال)</th></tr></thead><tbody></tbody></table></div>
         </section>
         <section class="card wide">
           <h2>داده‌های ناقص</h2>

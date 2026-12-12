@@ -21,7 +21,7 @@ Individual long-term investors: discover quality businesses, compare valuation, 
 | V4Data | Collect, normalize, version and reconcile financial information | Experimental raw snapshot foundation only |
 | V4Search | Symbol/company search, Persian aliases, filings, natural-language discovery | Offline symbol/name search and dossier implemented; filings and natural language planned |
 | V4Verify | Evidence links, claim evaluation, conflicting-source detection | Planned |
-| V4Score | Separate quality, valuation, growth, risk, liquidity and confidence metrics | v4score-0.1 implemented offline; not validated against outcomes |
+| V4Score | Separate quality, valuation, growth, risk, liquidity and confidence metrics | v4score-0.2 implemented offline; not validated against outcomes |
 | V4Intel | Opportunity Radar, Investment Thesis, market relationships and scenarios | Planned |
 | Research workspace | Company timelines, comparisons, watchlists and private portfolio analysis | Planned |
 | Analyst intelligence | Timestamped forecasts and verified historical outcomes | Planned |

@@ -8,7 +8,7 @@ if [ ! -d store ] && git ls-remote --exit-code --heads origin data > /dev/null 2
 fi
 if compgen -G 'store/brsapi/*.json.gz' > /dev/null; then
   python -m v4invest.brsapi build --store store/brsapi --db data/live.sqlite3
-  python -m v4invest.static_site --db data/live.sqlite3 --out dist --price-source brsapi
+  python -m v4invest.static_site --db data/live.sqlite3 --out dist --price-source brsapi --store store/brsapi
 else
   echo 'No collected days yet; publishing the demo.'
   python -m v4invest.demo_data --db data/demo.sqlite3
