@@ -10,7 +10,7 @@ on:
     inputs:
       history_budget:
         description: 'BrsApi requests for per-symbol history and profiles in this run'
-        default: '400'
+        default: '80'
 
 permissions:
   contents: read
@@ -50,10 +50,10 @@ jobs:
         env:
           BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
         run: python -m v4invest.brsapi collect --out store/brsapi
-      - name: Fill per-symbol history and profiles (request budget, most traded first)
+      - name: Fill per-symbol history and profiles (per-service daily limit, most traded first)
         env:
           BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
-          BRSAPI_HISTORY_BUDGET: ${{ inputs.history_budget || '400' }}
+          BRSAPI_HISTORY_BUDGET: ${{ inputs.history_budget || '80' }}
         run: python -m v4invest.brsapi_history refresh --store store/brsapi
       - id: save
         name: Commit the new day
