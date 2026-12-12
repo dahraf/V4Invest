@@ -20,3 +20,19 @@ jobs:
             result=$(curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s %{remote_ip}' "$url" || true)
             echo "$url -> ${result:-failed}"
           done
+      - name: Read BrsApi service documentation (text only)
+        run: |
+          for u in bourse-api-history-webservice bourse-api-candlestick-webservice bourse-api-symbol-webservice bourse-api-codal-webservice bourse-api-shareholder-webservice bourse-api-index-webservice; do
+            echo "=================== $u"
+            curl -s -m 25 "https://brsapi.ir/$u/" -o p.html
+            python3 -c "
+          import re,html,sys
+          t=open('p.html',encoding='utf-8').read()
+          urls=sorted(set(re.sub(r'key=[^&\"<]*','key=x',m) for m in re.findall(r'https?://Api\.BrsApi\.ir/[^\"<\s]+',t,re.I)))
+          print('URLS', urls)
+          t=re.sub(r'(?s)<(script|style|nav|header|footer).*?</\\1>','',t)
+          t=html.unescape(re.sub(r'<[^>]+>',' ',t)); t=' '.join(t.split())
+          i=t.find('اطلاعیه‌ها دسته') ; i=t.rfind('پنل کاربری اطلاعیه‌ها')
+          print(t[i+20:i+6000])
+          "
+          done
