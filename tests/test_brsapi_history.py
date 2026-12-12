@@ -102,6 +102,18 @@ class HistoryTest(unittest.TestCase):
         self.assertIsNotNone(scored['metrics']['return_120d']['value'])
         self.assertTrue(any(n.startswith('source-adjusted prices') for n in scored['reasons']))
 
+    def test_daily_limit_per_service_is_kept_across_runs(self):
+        left = {'candles': 1, 'flows': 1, 'symbol': 0, 'holders': 5}
+        self.assertEqual(hist.plan(self.store, 100, NOW, left), [('222', 'ب', 'history')])
+        with mock.patch.object(hist, 'DAILY_LIMIT', 1), mock.patch.object(hist, '_get', side_effect=fake_service):
+            first = hist.refresh(self.store, 'k', 100, now=NOW, sleep=lambda s: None)
+            second = hist.refresh(self.store, 'k', 100, now=NOW, sleep=lambda s: None)
+        self.assertEqual((first['history'], first['info'], first['requests']), (1, 1, 4))
+        self.assertEqual(second['requests'], 0)  # today's quota is already spent
+        self.assertEqual(hist.remaining(self.store, NOW, 1), {s: 0 for s in hist.SERVICES})
+        tomorrow = NOW + hist.timedelta(days=1)
+        self.assertEqual(hist.remaining(self.store, tomorrow, 1), {s: 1 for s in hist.SERVICES})
+
     def test_failed_request_stops_the_run(self):
         def failing(service, symbol, key):
             raise hist.Stop(f'{service} {symbol}: HTTP 429')
@@ -109,6 +121,7 @@ class HistoryTest(unittest.TestCase):
             result = hist.refresh(self.store, 'k', 100, now=NOW, sleep=lambda s: None)
         self.assertEqual(result['requests'], 0)
         self.assertIn('429', result['stopped'])
+        self.assertEqual(hist.remaining(self.store, NOW, 20)['candles'], 19)  # the failed request counted
         self.assertFalse((self.store / 'history').exists())
 
 

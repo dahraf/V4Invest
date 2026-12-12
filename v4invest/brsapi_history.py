@@ -54,6 +54,10 @@ KEEP_ROWS = 750  # about three trading years per series, kept in the store
 LOAD_PRICE_ROWS, LOAD_FLOW_ROWS = 260, 60
 INFO_MAX_AGE = timedelta(days=30)
 HISTORY_MAX_AGE = timedelta(days=120)
+# Free plan: each service (Candlestick, History, Symbol, Shareholder) allows 20 requests a day,
+# counted per account. Keep a margin for manual checks; the ledger survives across runs.
+DAILY_LIMIT = int(os.environ.get('BRSAPI_DAILY_LIMIT') or 18)
+LEDGER = 'usage.json'
 SPACING_SECONDS = 1.2  # BrsApi: at least 300 ms between requests, 300 requests per 5 minutes
 ACTION_TOLERANCE = Decimal('0.002')
 
@@ -91,8 +95,29 @@ def stale_adjustment(previous: list[dict], latest: list[dict]) -> set[str]:
     return stale
 
 
-def plan(store: Path, budget: int, now: datetime) -> list[tuple[str, str, str]]:
-    """(code, symbol, group) tasks in priority order, within the request budget."""
+def _ledger(store: Path, now: datetime) -> dict:
+    """Requests already spent today (Tehran date) per service."""
+    path = store / LEDGER
+    data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    day = now.astimezone(MARKET_TZ).date().isoformat()
+    return {s: int(n) for s, n in data.get(day, {}).items()} if isinstance(data, dict) else {}
+
+
+def _save_ledger(store: Path, now: datetime, used: dict) -> None:
+    day = now.astimezone(MARKET_TZ).date().isoformat()
+    store.mkdir(parents=True, exist_ok=True)
+    (store / LEDGER).write_text(json.dumps({day: used}, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def remaining(store: Path, now: datetime, limit: int | None = None) -> dict:
+    limit = DAILY_LIMIT if limit is None else limit
+    used = _ledger(store, now)
+    return {s: max(0, limit - used.get(s, 0)) for s in SERVICES}
+
+
+def plan(store: Path, budget: int, now: datetime, left: dict | None = None) -> list[tuple[str, str, str]]:
+    """(code, symbol, group) tasks in priority order, within the request budget and what each
+    service has left of its daily limit."""
     days = sorted(store.glob('*.json.gz'))
     if not days:
         return []
@@ -115,13 +140,18 @@ def plan(store: Path, budget: int, now: datetime) -> list[tuple[str, str, str]]:
             tiers[2].append((code, symbol, 'info'))
         if history_age is not None and history_age > HISTORY_MAX_AGE and code not in stale:
             tiers[3].append((code, symbol, 'history'))
+    left = dict(remaining(store, now) if left is None else left)
     tasks, cost = [], 0
     for task in (t for tier in tiers for t in tier):
-        need = len(GROUPS[task[2]])
-        if cost + need > budget:
+        services = GROUPS[task[2]]
+        if cost + len(services) > budget:
             break
+        if any(left.get(s, 0) < 1 for s in services):
+            continue  # this group's quota is spent today; the other group may still fit
         tasks.append(task)
-        cost += need
+        cost += len(services)
+        for s in services:
+            left[s] -= 1
     return tasks
 
 
@@ -168,6 +198,7 @@ def refresh(store: Path, key: str, budget: int, *, now: datetime | None = None, 
         raise ValueError('BRSAPI_KEY is not set')
     now = now or datetime.now(timezone.utc)
     tasks = plan(store, budget, now)
+    used = _ledger(store, now)
     done = {'history': 0, 'info': 0, 'requests': 0, 'stopped': None, 'planned': len(tasks)}
     for code, symbol, group in tasks:
         record = {'code': code, 'symbol': symbol}
@@ -175,6 +206,8 @@ def refresh(store: Path, key: str, budget: int, *, now: datetime | None = None, 
             for service in GROUPS[group]:
                 if done['requests']:
                     sleep(SPACING_SECONDS)
+                used[service] = used.get(service, 0) + 1  # a failed request still counts
+                _save_ledger(store, now, used)
                 payload = _get(service, symbol, key.strip())
                 done['requests'] += 1
                 if service == 'candles':
@@ -299,7 +332,8 @@ def main() -> None:
     args = parser.parse_args()
     result = refresh(args.store, os.environ.get('BRSAPI_KEY', ''), max(0, args.budget))
     have = {g: len(list((args.store / g).glob('*.json.gz'))) for g in GROUPS}
-    print(f"history refresh: {result}; instruments with history={have['history']} profile={have['info']}")
+    left = remaining(args.store, datetime.now(timezone.utc))
+    print(f"history refresh: {result}; left today={left}; instruments with history={have['history']} profile={have['info']}")
 
 
 if __name__ == '__main__':

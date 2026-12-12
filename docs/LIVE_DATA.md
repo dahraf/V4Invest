@@ -57,8 +57,12 @@ the score notes it.
 
 ## Per-symbol history and profile (`v4invest/brsapi_history.py`)
 
-After the daily snapshot, the collection spends a request budget (default 400, workflow input
-`history_budget`) on four more BrsApi services, most traded instruments first:
+After the daily snapshot, the collection calls four more BrsApi services, most traded instruments
+first. The free plan allows **20 requests a day per service** (panel, 2026-12-12; AllSymbols and
+Index allow 100). The run keeps a ledger, `brsapi/usage.json` on the data branch, of requests spent
+per service on the current Tehran date and stops each service at `BRSAPI_DAILY_LIMIT` (default 18,
+leaving room for manual checks). A failed request still counts. The workflow input
+`history_budget` caps the total requests of one run on top of that.
 
 | Service | Gives | Stored as | Loaded as |
 | --- | --- | --- | --- |
@@ -71,15 +75,15 @@ Priority: an instrument whose reported yesterday price differs from our previous
 increase or dividend made the stored adjusted history stale), then instruments without history,
 then profiles older than 30 days, then histories older than 120 days. Requests are 1.2 s apart and a
 run stops at the first failure. All four services answered on the free key (2026-12-12); BrsApi's
-Codal service allows 20 requests a day on the free plan and is not used yet.
+Codal service (also 20 a day) is not used yet.
 
 Scoring and the site use `prices.best_history`: adjusted history, continued by the unadjusted
 daily snapshots after its last day; the score notes how many tail days are unadjusted.
 
 ## Limits to know
 
-- Instruments get full history as the budget reaches them (about 200 a day at the default budget);
-  until then their scores rely on the daily snapshots only.
+- About 18 instruments a day get full history and a profile, most traded first (the top 200 in
+  about 11 trading days); until then their scores rely on the daily snapshots only.
 - The site credits BrsApi and TSETMC.
 - If the first collection happens on a holiday that falls Saturday to Wednesday, that one day is
   mislabelled; later holidays are detected by comparison.
