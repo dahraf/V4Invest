@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from .catalog import utc_stamp
 from .fundamentals import latest_fact, trailing_twelve_months
-from .prices import price_history
+from .prices import best_history
 from .quotes import latest_quote
 from .scoring import score_all
 
@@ -45,7 +45,7 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
         scores = score_all(db, price_source, profile=profile, action_source=action_source, as_of=stamp)
     rows = []
     for iid, scored in scores.items():
-        history = [r for r in price_history(db, price_source, iid, as_of=stamp) if not r['conflict']]
+        history = [r for r in best_history(db, price_source, iid, as_of=stamp) if not r['conflict']]
         if not history:
             continue
         closes = [Decimal(r['close']) for r in history]

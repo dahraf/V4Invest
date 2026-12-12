@@ -326,7 +326,10 @@ def main() -> None:
             args.db.unlink()
         with sqlite3.connect(args.db) as db:
             totals = build(args.store, db)
-        print(f"built {args.db} from {totals['days']} day(s), {totals['prices']} price rows")
+            from .brsapi_history import build as build_history
+            extra = build_history(args.store, db)
+        print(f"built {args.db} from {totals['days']} day(s), {totals['prices']} price rows; "
+              f"history for {extra['history']} instrument(s), profiles for {extra['info']}")
         if not totals['days']:
             sys.exit(3)
 

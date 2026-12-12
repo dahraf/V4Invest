@@ -16,8 +16,8 @@ from .corporate_actions import actions
 from .flows import flow_history, flow_summary
 from .fundamentals import METRICS as FACT_METRICS, latest_fact, trailing_twelve_months
 from .market_calendar import initialize_calendar
-from .prices import freshness, price_history
-from .quotes import latest_quote
+from .prices import best_history, freshness
+from .quotes import latest_holders, latest_quote
 from .scoring import initialize_scoring, score
 from .search import search
 
@@ -41,7 +41,7 @@ def build(db: sqlite3.Connection, query: str, *, price_source: str, action_sourc
     instrument_id = ids[0]
     missing = []
     now = datetime.now(timezone.utc).isoformat()
-    history = price_history(db, price_source, instrument_id, as_of=as_of)
+    history = best_history(db, price_source, instrument_id, as_of=as_of)
     prices = None
     if history:
         last = history[-1]
@@ -51,7 +51,7 @@ def build(db: sqlite3.Connection, query: str, *, price_source: str, action_sourc
     else:
         missing.append(f'daily prices from {price_source}')
     events = actions(db, action_source, instrument_id, as_of=as_of) if action_source else []
-    if not action_source:
+    if not action_source and not any(r.get('adjustment') == 'adjusted' for r in history):
         missing.append('corporate-action source')
     fundamentals = {}
     for metric, kind in FACT_METRICS.items():
@@ -71,13 +71,14 @@ def build(db: sqlite3.Connection, query: str, *, price_source: str, action_sourc
             scored = score(db, price_source, instrument_id, profile=profile, action_source=action_source, as_of=as_of)
         except ValueError as exc:
             missing.append(f'score: {exc}')
-    parts = [1.0, float(bool(history)), float(bool(action_source)),
+    parts = [1.0, float(bool(history)), float(bool(action_source) or any(r.get('adjustment') == 'adjusted' for r in history)),
              (len(FACT_METRICS) - len(absent)) / len(FACT_METRICS), float(flows is not None),
              float(bool(scored) and scored['stance'] != 'insufficient_data')]
     return {'query': query, 'found': True, 'identity': top, 'other_matches': hits[1:],
             'instrument_id': instrument_id, 'prices': prices, 'corporate_actions': events,
             'fundamentals': fundamentals, 'flows': flows, 'score': scored,
             'quote': latest_quote(db, instrument_id, as_of=as_of),
+            'holders': latest_holders(db, instrument_id, as_of=as_of),
             'missing': missing, 'completeness': round(sum(parts) / len(parts), 2)}
 
 

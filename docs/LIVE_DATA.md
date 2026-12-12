@@ -55,11 +55,31 @@ absent (`flows.flow_summary` basis `volume`), and net individual inflow in rial 
 Earnings yield and P/E fall back to the exchange-reported EPS only when no audited fact exists, and
 the score notes it.
 
+## Per-symbol history and profile (`v4invest/brsapi_history.py`)
+
+After the daily snapshot, the collection spends a request budget (default 400, workflow input
+`history_budget`) on four more BrsApi services, most traded instruments first:
+
+| Service | Gives | Stored as | Loaded as |
+| --- | --- | --- | --- |
+| `Candlestick.php?type=3` | adjusted daily OHLCV, up to 750 days kept | `brsapi/history/<code>.json.gz` | prices, `adjustment=adjusted` (last 260 days) |
+| `History.php?type=1` | daily individual/institutional volumes, counts and rial values | same file | flows (last 60 days) |
+| `Symbol.php` | EPS, P/E, group P/E, P/S, board, sub-industry, English name, 52-week range, monthly average volume | `brsapi/info/<code>.json.gz` | catalog and quotes under `brsapi_symbol`, merged by ISIN |
+| `Shareholder.php` | holders over 1% | same file | `major_holders` |
+
+Priority: an instrument whose reported yesterday price differs from our previous close (a capital
+increase or dividend made the stored adjusted history stale), then instruments without history,
+then profiles older than 30 days, then histories older than 120 days. Requests are 1.2 s apart and a
+run stops at the first failure. All four services answered on the free key (2026-12-12); BrsApi's
+Codal service allows 20 requests a day on the free plan and is not used yet.
+
+Scoring and the site use `prices.best_history`: adjusted history, continued by the unadjusted
+daily snapshots after its last day; the score notes how many tail days are unadjusted.
+
 ## Limits to know
 
-- History starts on the first collected day. Trend and risk metrics need 20 to 200 trading days, so
-  scores stay partly `insufficient_data` for the first months.
-- Prices are unadjusted until a corporate-action source exists; a capital increase looks like a drop.
+- Instruments get full history as the budget reaches them (about 200 a day at the default budget);
+  until then their scores rely on the daily snapshots only.
 - The site credits BrsApi and TSETMC.
 - If the first collection happens on a holiday that falls Saturday to Wednesday, that one day is
   mislabelled; later holidays are detected by comparison.

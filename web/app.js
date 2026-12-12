@@ -179,7 +179,7 @@ function render(d) {
   const id = d.identity, s = d.score;
   $('d-symbol').textContent = id.symbol;
   $('d-name').textContent = id.name;
-  $('d-meta').textContent = [id.sector, id.instrument_type === 'stock' ? 'سهم' : id.instrument_type, `منبع: ${id.records.map((r) => r.source_id).join('، ')}`].filter(Boolean).join(' · ');
+  $('d-meta').textContent = [id.sector, id.instrument_type === 'stock' ? 'سهم' : id.instrument_type, `منبع: ${[...new Set(id.records.map((r) => r.source_id))].join('، ')}`].filter(Boolean).join(' · ');
   const stance = s ? s.stance : 'insufficient_data';
   $('d-stance').textContent = STANCE[stance]; $('d-stance').className = `stance ${stance}`;
   $('d-composite').textContent = s && s.composite != null ? fa1.format(s.composite) + ' از ۱۰۰' : '—';
@@ -204,7 +204,7 @@ function render(d) {
   const fill = (target, entries) => { $(target).replaceChildren(...(entries.length ? entries : ['—']).map((t) => el('li', t))); };
   fill('strengths', s ? s.strengths.map((t) => { const [k, v] = t.split(' '); return `${name(k)} (${fa.format(v)})`; }) : []);
   fill('weaknesses', s ? s.weaknesses.map((t) => { const [k, v] = t.split(' '); return `${name(k)} (${fa.format(v)})`; }) : []);
-  fill('reasons', s ? s.reasons.map((r) => REASON[r] || (r.startsWith('earnings yield from exchange-reported EPS') ? 'بازده سود از EPS گزارش‌شده در بورس حساب شده، نه از صورت‌های مالی حسابرسی‌شده' : r)) : []);
+  fill('reasons', s ? s.reasons.map(reason) : []);
 
   const ft = $('fundamentals').tBodies[0]; ft.replaceChildren();
   Object.entries(FACT).forEach(([k, label]) => {
@@ -217,9 +217,20 @@ function render(d) {
     const num = (v, f = fa) => (v == null ? '—' : f.format(Number(v)));
     [['ارزش بازار (گزارش بورس)', q.market_value == null ? '—' : fa.format(Math.round(Number(q.market_value) / 1e9)) + ' میلیارد ریال'],
       ['تعداد سهام (گزارش بورس)', num(q.shares)], ['EPS گزارش‌شده در بورس', num(q.reported_eps)],
-      ['P/E گزارش‌شده در بورس', num(q.reported_pe, fa1)], ['شناوری آزاد', q.free_float_pct == null ? '—' : num(q.free_float_pct, fa1) + '٪']]
+      ['P/E گزارش‌شده در بورس', num(q.reported_pe, fa1)], ['P/E گروه', num(q.group_pe, fa1)], ['P/S', num(q.price_to_sales, fa1)],
+      ['کف و سقف ۵۲ هفته', q.low_1y == null ? '—' : `${num(q.low_1y)} تا ${num(q.high_1y)} ریال`],
+      ['میانگین حجم ماه', num(q.avg_volume_1m)], ['شناوری آزاد', q.free_float_pct == null ? '—' : num(q.free_float_pct, fa1) + '٪']]
       .forEach(([label, value]) => { const tr = el('tr'); tr.append(el('td', label), el('td', value, 'num')); ft.append(tr); });
   }
+
+  const ht = $('holders').tBodies[0]; ht.replaceChildren();
+  const holders = d.holders ? d.holders.holders : [];
+  if (holders.length) {
+    holders.slice(0, 10).forEach((h) => {
+      const tr = el('tr'); tr.append(el('td', h.name), el('td', h.percent == null ? '—' : fa1.format(Number(h.percent)) + '٪', 'num'));
+      ht.append(tr);
+    });
+  } else { const tr = el('tr'); tr.append(el('td', 'هنوز دریافت نشده است')); ht.append(tr); }
 
   const fl = $('flows'); fl.replaceChildren();
   if (d.flows) {
@@ -245,6 +256,14 @@ function render(d) {
     return m;
   }));
   $('dossier').hidden = false;
+}
+
+function reason(r) {
+  if (REASON[r]) return REASON[r];
+  if (r.startsWith('earnings yield from exchange-reported EPS')) return 'بازده سود از EPS گزارش‌شده در بورس حساب شده، نه از صورت‌های مالی حسابرسی‌شده';
+  const m = r.match(/^source-adjusted prices(?:; last (\d+) day\(s\) unadjusted)?$/);
+  if (m) return 'قیمت‌ها تعدیل‌شده (افزایش سرمایه و سود نقدی) از منبع' + (m[1] ? `؛ ${fa.format(Number(m[1]))} روز آخر هنوز تعدیل نشده` : '');
+  return r;
 }
 
 function chart(points) {
