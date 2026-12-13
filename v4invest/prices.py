@@ -162,15 +162,19 @@ def price_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
 
 def best_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
                  as_of: str | None = None) -> list[dict]:
-    """Adjusted history where the source has it, continued by unadjusted days after its last
-    adjusted day (a corporate action inside that tail is not yet reflected). Rows keep their
-    `adjustment` field so callers can say which basis they used."""
+    """Adjusted history before our own daily records begin, then our unadjusted daily records.
+
+    Our records carry the official closing price; a source's adjusted candles close at the last
+    trade, which can differ by a few percent, so on days we hold both our record wins. A
+    corporate action after the adjusted history was fetched is not reflected until it is fetched
+    again (brsapi_history refreshes such instruments first). Rows keep their `adjustment` field
+    so callers can say which basis they used."""
     adjusted = price_history(db, source_id, instrument_id, adjustment='adjusted', as_of=as_of)
     raw = price_history(db, source_id, instrument_id, as_of=as_of)
-    if not adjusted:
-        return raw
-    last = adjusted[-1]['trade_date']
-    return adjusted + [r for r in raw if r['trade_date'] > last]
+    if not adjusted or not raw:
+        return adjusted or raw
+    first = raw[0]['trade_date']
+    return [r for r in adjusted if r['trade_date'] < first] + raw
 
 
 def freshness(db: sqlite3.Connection, source_id: str, instrument_id: str, *, now: str,

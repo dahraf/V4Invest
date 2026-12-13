@@ -104,8 +104,14 @@ class BoardsTest(unittest.TestCase):
     def test_secondary_boards_fold_into_main(self):
         records = [{'instrument_id': 'a', 'isin': 'IRO1MSMI0001'}, {'instrument_id': 'b', 'isin': 'IRO1MSMI0002'},
                    {'instrument_id': 'c', 'isin': 'IRO1MSMI0003'}, {'instrument_id': 'd', 'isin': 'IRO1FOLD0003'},
-                   {'instrument_id': 'e', 'isin': 'IRT1ABCD0002'}]
-        self.assertEqual(secondary_listings(records), {'b': 'a', 'c': 'a'})
+                   {'instrument_id': 'e', 'isin': 'IRT1ABCD0002'},
+                   {'instrument_id': 'f', 'isin': 'IRT1SEPR0001', 'symbol': 'سپر'},
+                   {'instrument_id': 'g', 'isin': 'IRT1SEPR0004', 'symbol': 'سپر4'},
+                   {'instrument_id': 'h', 'isin': 'IRO1KAPA0011', 'symbol': 'چکاپا'},
+                   {'instrument_id': 'i', 'isin': 'IRO1KAPA0013', 'symbol': 'چکاپا3'},
+                   {'instrument_id': 'j', 'isin': 'IRE9P0D02101', 'symbol': 'کم ر 2'},
+                   {'instrument_id': 'k', 'isin': 'IRE9P0D01101', 'symbol': 'کم ر'}]
+        self.assertEqual(secondary_listings(records), {'b': 'a', 'c': 'a', 'g': 'f', 'i': 'h'})
 
 
 if __name__ == '__main__':

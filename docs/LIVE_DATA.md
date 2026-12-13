@@ -104,10 +104,22 @@ physical-market sales whose producer or supplier is the company (matched by name
 
 ## Duplicate boards
 
-TSETMC lists the block, odd-lot and wholesale boards of a share as separate symbols with a trailing
-digit (فملی2, فملی3); their ISIN keeps the company code and ends 0002-0004 instead of 0001. The
-market table and search show one row per company; a dossier lists its other boards
-(`catalog.secondary_listings`).
+TSETMC lists the block, odd-lot and wholesale boards of a share or fund as separate symbols with a
+trailing digit (فملی2, فملی3, سپر4, چکاپا3); the ISIN keeps the company or fund code (first 8
+characters). A record folds into its main board when its ISIN ends 0002-0004 and the 0001 board
+exists, or when its symbol is the main symbol plus 2, 3 or 4 with the same code. Bond series such
+as «کم ر 2» (digit after a space) are separate instruments. The market table and search show one
+row per company or fund; a dossier lists its other boards (`catalog.secondary_listings`).
+
+## Accuracy checks (2026-12-13, against the day's BrsApi snapshot)
+
+- Price is the official closing price (`pc`) for all 1124 instruments traded that day.
+- Day change uses the exchange's previous close (`py`) and matches TSETMC's reported percent for
+  every instrument (it previously differed for instruments with adjusted history, because the
+  adjusted candles close at the last trade, not the closing price; `prices.best_history` now
+  prefers our own daily records on the days we hold them).
+- Market value, P/E and traded value match the snapshot.
+- No two rows share a symbol or a company name.
 
 ## Limits to know
 

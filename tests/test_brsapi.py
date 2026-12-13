@@ -131,7 +131,7 @@ class StoreTest(unittest.TestCase):
             with gzip.open(path, 'rt', encoding='utf-8') as handle:
                 saved = json.load(handle)
             self.assertNotIn('key', json.dumps(saved))
-            brsapi.write_day(store, [row(ltd=ltd(date(2026, 12, 10)), pc=1100, pl=1100)], '2026-12-10T10:00:00+00:00')
+            brsapi.write_day(store, [row(ltd=ltd(date(2026, 12, 10)), pc=1100, pl=1100, py=1040)], '2026-12-10T10:00:00+00:00')
             db = sqlite3.connect(':memory:')
             totals = brsapi.build(store, db)
             self.assertEqual(totals['days'], 2)
