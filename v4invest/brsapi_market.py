@@ -25,13 +25,13 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, time as dtime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from .brsapi import SOURCE_ID, _read
+from .brsapi import SETTLED_AFTER, SOURCE_ID, WEEKLY_CLOSED, _read
 from .brsapi_history import SPACING_SECONDS, _ledger, _save_ledger
 from .prices import MARKET_TZ
 from .sources import MAX_BYTES, NoRedirect, require_admitted
@@ -135,8 +135,20 @@ def _jalali_cutoff(rows: list[dict]) -> str | None:
     return f'{y:04d}-{m:02d}-{d:02d}'
 
 
+def phase(moment: datetime) -> int:
+    """0 before the stock market's close settles, 1 after it, 2 after the commodity exchange
+    closes (17:00 Tehran); no snapshots on Thursday and Friday."""
+    local = moment.astimezone(MARKET_TZ)
+    if local.weekday() in WEEKLY_CLOSED or local.time() < SETTLED_AFTER:
+        return 0
+    return 2 if local.time() >= dtime(17, 0) else 1
+
+
 def collect(store: Path, key: str, *, now: datetime | None = None, sleep=time.sleep,
-            codal_pages: int = 9) -> dict:
+            codal_pages: int = 3) -> dict:
+    """Runs every half hour on trading days. Snapshots are taken once after the stock market's
+    close and once after the commodity exchange's close; each run reads the newest Codal pages
+    until it reaches a known announcement."""
     require_admitted(SOURCE_ID)
     if not key or not key.strip():
         raise ValueError('BRSAPI_KEY is not set')
@@ -157,17 +169,21 @@ def collect(store: Path, key: str, *, now: datetime | None = None, sleep=time.sl
         return True
 
     try:
+        current = phase(now)
         for name, (service, url, params) in SNAPSHOTS.items():
+            target = store / 'market' / day / f'{name}.json.gz'
+            if not current or (target.exists() and phase(datetime.fromisoformat(_read(target)['observed_at'])) >= current):
+                continue  # before the close, or already taken in this phase
             if not spend(service):
                 continue
             payload = _strip(_get(url, params, key))
-            _write(store / 'market' / day / f'{name}.json.gz',
+            _write(target,
                    {'source_id': SOURCE_ID, 'service': name, 'observed_at': now.isoformat(), 'payload': payload})
             done['snapshots'].append(name)
         path = store / 'codal' / 'announcements.json.gz'
         known = _read(path)['announcements'] if path.exists() else []
         known_ids = {str(a.get('tracing_no')) for a in known}
-        for page in range(1, codal_pages + 1):  # two runs a day share the daily Codal quota
+        for page in range(1, codal_pages + 1):  # half-hourly runs share the daily Codal quota
             if not spend('codal'):
                 break
             batch = items(_get(CODAL_URL, {'page': page}, key))

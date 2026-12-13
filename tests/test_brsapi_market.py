@@ -71,6 +71,18 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(done['requests'], 1)
         self.assertIn('402', done['stopped'])
 
+    def test_snapshots_once_per_phase_and_never_before_the_close(self):
+        morning = datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc)     # 08:30 Tehran
+        close = datetime(2026, 12, 12, 10, 30, tzinfo=timezone.utc)     # 14:00 Tehran
+        evening = datetime(2026, 12, 12, 13, 50, tzinfo=timezone.utc)   # 17:20 Tehran
+        friday = datetime(2026, 12, 11, 13, 50, tzinfo=timezone.utc)
+        runs = []
+        with mock.patch.object(bm, '_get', side_effect=fake):
+            for moment in (morning, friday, close, close, evening, evening):
+                runs.append(len(bm.collect(self.store, 'k', now=moment, sleep=lambda s: None, codal_pages=0)['snapshots']))
+        n = len(bm.SNAPSHOTS)
+        self.assertEqual(runs, [0, 0, n, 0, n, 0])
+
     def test_views(self):
         with mock.patch.object(bm, '_get', side_effect=fake):
             bm.collect(self.store, 'k', now=NOW, sleep=lambda s: None, codal_pages=2)

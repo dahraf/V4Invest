@@ -1,14 +1,15 @@
 name: Collect market data
 
-# Twice per trading day: after the stock market's close (all symbols, per-symbol history,
-# market-wide services) and after the commodity exchange's close (market-wide services again and
-# the newest Codal announcements). Stored as gzip files on the `data` branch, then the site is
-# rebuilt.
+# Every half hour on trading days, 12:45 to 19:45 Tehran. GitHub often starts scheduled runs
+# hours late or drops them, so each run decides for itself what is due: the all-symbols day once
+# after the close settles, market-wide snapshots once after the stock and once after the
+# commodity exchange's close, per-symbol history up to the daily limit, and the newest Codal
+# announcements. A run with nothing due makes no request. Stored as gzip files on the `data`
+# branch, then the site is rebuilt when something changed.
 # Needs the BRSAPI_KEY repository secret. Days without trades (holidays) store nothing.
 on:
   schedule:
-    - cron: '15 10 * * 0,1,2,3,6'  # 13:45 Tehran, Saturday to Wednesday
-    - cron: '45 13 * * 0,1,2,3,6'  # 17:15 Tehran, after the commodity exchange closes
+    - cron: '15,45 9-16 * * 0,1,2,3,6'  # 12:45-20:15 Tehran, Saturday to Wednesday
   workflow_dispatch:
     inputs:
       history_budget:
