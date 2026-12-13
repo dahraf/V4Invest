@@ -76,8 +76,9 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
             'freshness': scored['freshness']['state'], 'adjusted': bool(action_source),
         }
         row.update({key: _change(closes, n) for key, n in WINDOWS.items()})
-        if row['change_1d'] is None and quote and quote.get('yesterday_close') and quote['trade_date'] == last['trade_date']:
-            row['change_1d'] = float(price / Decimal(quote['yesterday_close']) - 1)  # the exchange's previous close
+        if quote and quote.get('yesterday_close') and quote['trade_date'] == last['trade_date']:
+            # The exchange's own previous close: right across capital increases and dividends.
+            row['change_1d'] = float(price / Decimal(quote['yesterday_close']) - 1)
         rows.append(row)
     # One row per company: a secondary board (block, odd lot, wholesale) folds into its main board.
     folded = secondary_listings([{'instrument_id': iid, **catalog[iid]} for iid in catalog])

@@ -51,11 +51,20 @@ def main_board_isin(isin: str | None) -> str | None:
 
 def secondary_listings(records) -> dict[str, str]:
     """instrument_id -> main-board instrument_id, for secondary-board records whose main board
-    is also present. `records` holds catalog records with instrument_id and isin."""
+    is also present. `records` hold catalog records with instrument_id, isin and symbol.
+
+    A secondary board keeps the company or fund code (the first 8 ISIN characters) and shows
+    the main symbol with a trailing 2, 3 or 4 (فملی2, سپر4, چکاپا3); for shares the ISIN also
+    ends 0002-0004 where the main board ends 0001."""
     by_isin = {r['isin']: r['instrument_id'] for r in records if r.get('isin')}
+    by_symbol = {(normalize(r['symbol']), r['isin'][:8]): r['instrument_id']
+                 for r in records if r.get('symbol') and r.get('isin')}
     out = {}
     for r in records:
         main = by_isin.get(main_board_isin(r.get('isin')))
+        symbol, isin = normalize(r.get('symbol') or ''), r.get('isin') or ''
+        if not main and len(symbol) > 1 and symbol[-1] in '234' and symbol[-2] != ' ' and len(isin) == 12:
+            main = by_symbol.get((symbol[:-1], isin[:8]))
         if main and main != r['instrument_id']:
             out[r['instrument_id']] = main
     return out
