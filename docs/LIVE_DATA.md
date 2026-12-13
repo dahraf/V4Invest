@@ -32,7 +32,11 @@ with no trade that day get no price row. The order-book levels are dropped befor
 
 ## Pipeline
 
-1. `.github/workflows/collect.yml` runs at 13:45 Tehran, Saturday to Wednesday (and on demand).
+1. `.github/workflows/collect.yml` runs every half hour from 12:45 to 20:15 Tehran, Saturday to
+   Wednesday (and on demand). GitHub starts scheduled runs late or skips them (on 2026-12-12/13 by
+   up to 12 hours), so each run checks what is due and makes no request when nothing is: the
+   all-symbols day once after 12:45 Tehran, market-wide snapshots once per phase, history up to the
+   daily limit, Codal until a known announcement.
    It calls BrsApi once with the `BRSAPI_KEY` secret and, if the snapshot has trades dated today,
    stores the raw response as `brsapi/YYYY-MM-DD.json.gz` on the `data` branch.
 2. It then calls the Pages workflow. `scripts/build_site.sh` rebuilds the database from every
@@ -75,15 +79,15 @@ Priority: an instrument whose reported yesterday price differs from our previous
 increase or dividend made the stored adjusted history stale), then instruments without history,
 then profiles older than 30 days, then histories older than 120 days. Requests are 1.2 s apart and a
 run stops at the first failure. All four services answered on the free key (2026-12-12); BrsApi's
-Codal service (also 20 a day) is not used yet.
+Codal service (also 20 a day) is used by `brsapi_market.py` below.
 
 Scoring and the site use `prices.best_history`: adjusted history, continued by the unadjusted
 daily snapshots after its last day; the score notes how many tail days are unadjusted.
 
 ## Market-wide services and Codal (`v4invest/brsapi_market.py`)
 
-Each answers for the whole market in one request, so both daily runs (13:45 and 17:15 Tehran, after
-the stock and commodity exchanges close) cost about a dozen requests:
+Each answers for the whole market in one request. Snapshots are taken once after the stock market's
+close settles (12:45 Tehran) and once after the commodity exchange closes (17:00), never before:
 
 | Service | Stored as `brsapi/market/<day>/` | Shown |
 | --- | --- | --- |
@@ -91,7 +95,7 @@ the stock and commodity exchanges close) cost about a dozen requests:
 | `Market/Commodity.php` | `commodity` | world precious and base metals and energy (USD) |
 | `IME/Certificate.php`, `Fund.php`, `Futures.php`, `Option.php`, `Physical.php` | `ime_*` | gold and commodity certificates, commodity funds, futures, options by category, the physical market's trades |
 | `Tsetmc/Option.php` | `option` | equity options by underlying; each dossier lists the options on that symbol |
-| `Codal/v2/Announcement.php` | `brsapi/codal/announcements.json.gz` | newest announcements, 9 pages of 20 a run, merged by tracing number, about six months kept; each dossier lists its own |
+| `Codal/v2/Announcement.php` | `brsapi/codal/announcements.json.gz` | newest announcements, up to 3 pages of 20 a run (18 a day), merged by tracing number, about six months kept; each dossier lists its own |
 
 Order books are dropped before storing (about 200 KB a day compressed). The dossier also lists the
 physical-market sales whose producer or supplier is the company (matched by name). `Tsetmc/Nav.php`

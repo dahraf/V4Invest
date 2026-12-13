@@ -311,6 +311,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == 'collect':
         observed = datetime.now(timezone.utc).isoformat()
+        local = datetime.fromisoformat(observed).astimezone(MARKET_TZ)
+        if local.weekday() in WEEKLY_CLOSED or local.time() < SETTLED_AFTER:
+            print('before the close settles (12:45 Tehran) or a weekly holiday; no request made')
+            return
+        if (args.out / f'{local.date().isoformat()}.json.gz').exists():
+            print(f'{local.date().isoformat()} already stored; no request made')
+            return
         payload = fetch(os.environ.get('BRSAPI_KEY', ''))
         data = normalize(payload, observed, trading_day_of(args.out, payload, observed))
         print(f"symbols={len(data['catalog'])} priced={len(data['prices'])} flows={len(data['flows'])} "
