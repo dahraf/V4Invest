@@ -71,9 +71,16 @@ jobs:
           if git diff --cached --quiet; then
             echo 'stored=false' >> "$GITHUB_OUTPUT"
           else
+            # Rebuild the site for new prices, history or snapshots; Codal-only changes wait for
+            # the next such change or the day's last run, to keep Actions minutes low.
+            real=$(git diff --cached --name-only | grep -v -e '^brsapi/codal/' -e '^brsapi/usage.json$' || true)
             git commit -q -m "data: BrsApi $(TZ=Asia/Tehran date +%F)"
             git push -q origin data
-            echo 'stored=true' >> "$GITHUB_OUTPUT"
+            if [ -n "$real" ] || [ "$(TZ=Asia/Tehran date +%H%M)" -ge 1945 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
+              echo 'stored=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'stored=false' >> "$GITHUB_OUTPUT"
+            fi
           fi
 
   publish:
