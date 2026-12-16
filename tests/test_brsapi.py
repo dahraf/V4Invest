@@ -117,6 +117,28 @@ class SnapshotWithoutDateTest(unittest.TestCase):
                              ['2026-12-09', '2026-12-12'])
 
 
+    def test_recorded_day(self):
+        cases = {'2026-12-09T09:20:00+00:00': '2026-12-09',  # Wednesday 12:50: today
+                 '2026-12-09T05:00:00+00:00': None,  # Wednesday 08:30: session about to start
+                 '2026-12-09T02:00:00+00:00': '2026-12-08',  # Wednesday 05:30: Tuesday's close
+                 '2026-12-12T02:00:00+00:00': '2026-12-09',  # Saturday 05:30: Wednesday's close
+                 '2026-12-11T10:00:00+00:00': '2026-12-09'}  # Friday: Wednesday's close
+        for observed, expected in cases.items():
+            day = brsapi.recorded_day(observed)
+            self.assertEqual(day.isoformat() if day else None, expected, observed)
+
+    def test_morning_run_stores_the_last_session(self):
+        many = [self.live(f'نماد{i}', code=str(1000 + i)) for i in range(brsapi.MIN_TRADED)]
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            saturday_morning = '2026-12-12T02:00:00+00:00'
+            reset = [dict(r, tno=0, tvol=0) for r in many]
+            self.assertIsNone(brsapi.write_day(store, reset, saturday_morning))  # already reset
+            path = brsapi.write_day(store, many, saturday_morning)
+            self.assertEqual(path.name, '2026-12-09.json.gz')
+            self.assertIsNone(brsapi.write_day(store, many, '2026-12-12T09:20:00+00:00'))  # unchanged: holiday
+
+
 class StoreTest(unittest.TestCase):
     def test_store_skips_days_without_trades_and_rebuilds(self):
         with tempfile.TemporaryDirectory() as tmp:

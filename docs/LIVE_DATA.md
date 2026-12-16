@@ -121,6 +121,16 @@ row per company or fund; a dossier lists its other boards (`catalog.secondary_li
 - Market value, P/E and traded value match the snapshot.
 - No two rows share a symbol or a company name.
 
+## Missed days
+
+GitHub starts scheduled runs late or drops them (on 2026-12-14 and 15 the only runs came before
+the open, and those days were lost). The snapshot keeps the last session's settled close until the
+next session, so `recorded_day` assigns a run between 00:00 and 07:30 Tehran, or on Thursday or
+Friday, to the last session (Wednesday for the weekend). Such a snapshot is stored only when at least
+100 symbols show trades, so one already reset for the next day is never stored, and only when it
+differs from the last stored day, so a holiday stores nothing. Morning runs at 05:00, 06:00 and
+07:00 Tehran make no request once the day is stored.
+
 ## Limits to know
 
 - About 18 instruments a day get full history and a profile, most traded first (the top 200 in
