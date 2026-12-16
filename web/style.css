@@ -1,3 +1,6 @@
+/* Vazirmatn 33.0.3 (variable, SIL Open Font License: fonts/OFL.txt), served from this site. */
+@font-face { font-family: Vazirmatn; src: url("fonts/Vazirmatn.woff2") format("woff2-variations"), url("fonts/Vazirmatn.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap; }
 :root {
   --bg: #f6f8fb; --surface: #ffffff; --text: #14202e; --muted: #5b6b7d; --line: #dfe5ec;
   --accent: #0f9d8f; --accent-2: #1f4fa3; --good: #12865b; --bad: #c0392b; --warn: #b7791f;
@@ -58,7 +61,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, [role="option"]
 .plain { margin: 0; padding-inline-start: 1.1em; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th, td { text-align: start; padding: 6px 4px; border-bottom: 1px solid var(--line); }
-td.num, th.num { text-align: end; direction: ltr; unicode-bidi: plaintext; }
+td.num, th.num { text-align: end; direction: ltr; unicode-bidi: plaintext; font-variant-numeric: tabular-nums; }
 .pairs { display: grid; grid-template-columns: auto auto; gap: 6px 12px; margin: 0; }
 .pairs dt { color: var(--muted); } .pairs dd { margin: 0; text-align: end; }
 .chart svg { width: 100%; height: 160px; display: block; }
@@ -93,7 +96,8 @@ td.num, th.num { text-align: end; direction: ltr; unicode-bidi: plaintext; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .tabs button { font: inherit; font-size: .85rem; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 12px; min-height: 36px; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-#sector { min-height: 40px; }
+#sector, #kind { min-height: 40px; max-width: 100%; }
+.more { display: block; width: 100%; margin-top: 10px; min-height: 44px; }
 .scroll { overflow-x: auto; }
 #market-table { min-width: 980px; }
 #market-table th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }

@@ -5,10 +5,11 @@ distorts them, and rows say whether an adjustment source was used.
 """
 import json
 import sqlite3
+from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from .catalog import secondary_listings, utc_stamp
+from .catalog import instrument_kind, secondary_listings, utc_stamp
 from .fundamentals import latest_fact, trailing_twelve_months
 from .prices import best_history
 from .quotes import latest_quote
@@ -67,7 +68,7 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
             pe = float(price / Decimal(quote['reported_eps']))
         row = {
             'instrument_id': iid, 'symbol': info.get('symbol', iid), 'name': info.get('name'),
-            'sector': info.get('sector'), 'instrument_type': info.get('instrument_type'),
+            'sector': info.get('sector'), 'instrument_type': info.get('instrument_type') or instrument_kind(info.get('isin')),
             'price': str(price), 'last_trade_date': last['trade_date'],
             'value': last.get('value'), 'volume': last.get('volume'),
             'market_cap': market_cap, 'pe': pe,
@@ -90,9 +91,14 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
                 {k: row[k] for k in ('instrument_id', 'symbol', 'price', 'value', 'last_trade_date')})
     rows = [r for r in rows if r['instrument_id'] not in folded or folded[r['instrument_id']] not in by_id]
     rows.sort(key=lambda r: (-(float(r['market_cap']) if r['market_cap'] else -1), r['symbol']))
-    for rank, row in enumerate(rows, start=1):
-        row['rank'] = rank
-    moved = [r for r in rows if r['change_1d'] is not None]
+    ranks: Counter = Counter()  # rank by market cap within shares, within funds, and so on
+    for row in rows:
+        ranks[row['instrument_type']] += 1
+        row['rank'] = ranks[row['instrument_type']]
+    # Movers and breadth count shares only: a rights issue or a bond moving 50% says nothing about
+    # the market, and fixed-income funds would fill the most-traded list every day.
+    stocks = [r for r in rows if r['instrument_type'] == 'stock'] or rows
+    moved = [r for r in stocks if r['change_1d'] is not None]
     traded = [r for r in rows if r['value'] is not None]
     sectors: dict[str, dict] = {}
     for r in rows:
@@ -118,7 +124,7 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
                             'value': str(s['value']), 'change_1d': change,
                             'weighting': 'market cap' if s['_weight'] else 'equal'})
     sector_rows.sort(key=lambda s: -Decimal(s['market_cap']))
-    caps = [Decimal(r['market_cap']) for r in rows if r['market_cap']]
+    caps = [Decimal(r['market_cap']) for r in stocks if r['market_cap']]
     summary = {
         'instruments': len(rows), 'market_cap': str(sum(caps)) if caps else None,
         'value': str(sum(Decimal(r['value']) for r in traded)) if traded else None,
@@ -128,10 +134,14 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
         'buy_candidates': sum(1 for r in rows if r['stance'] == 'buy_candidate'),
         'sell_candidates': sum(1 for r in rows if r['stance'] == 'sell_candidate'),
         'last_trade_date': max((r['last_trade_date'] for r in rows), default=None),
+        'by_type': dict(Counter(r['instrument_type'] or 'other' for r in rows)),
+        'stock_value': str(sum(Decimal(r['value']) for r in stocks if r['value'] is not None)),
     }
-    by = lambda key, reverse: sorted((r for r in rows if r[key] is not None),  # noqa: E731
-                                     key=lambda r: float(r[key]), reverse=reverse)[:5]
-    brief = lambda r: {k: r[k] for k in ('symbol', 'name', 'price', 'change_1d', 'value', 'stance')}  # noqa: E731
+    # Many shares close on the daily limit; among equals the more traded one ranks first.
+    by = lambda key, reverse: sorted((r for r in stocks if r[key] is not None),  # noqa: E731
+                                     key=lambda r: (float(r[key]) * (1 if reverse else -1), float(r['value'] or 0)),
+                                     reverse=True)[:5]
+    brief = lambda r: {k: r[k] for k in ('symbol', 'name', 'price', 'change_1d', 'value', 'stance', 'instrument_type')}  # noqa: E731
     return {'as_of': stamp, 'price_source': price_source, 'profile': profile, 'summary': summary,
             'gainers': [brief(r) for r in by('change_1d', True)], 'losers': [brief(r) for r in by('change_1d', False)],
             'most_traded': [brief(r) for r in by('value', True)], 'sectors': sector_rows, 'rows': rows}

@@ -42,6 +42,17 @@ def utc_stamp(value: str) -> str:
     return stamp.astimezone(timezone.utc).isoformat()
 
 
+# The ISIN's first four letters say what an instrument is on the Tehran exchanges.
+ISIN_KINDS = (('IRO', 'stock'), ('IRT', 'fund'), ('IRR', 'rights'), ('IRB', 'bond'), ('IRE', 'certificate'))
+INSTRUMENT_TYPES = ('stock', 'fund', 'bond', 'certificate', 'rights')
+
+
+def instrument_kind(isin: str | None) -> str | None:
+    """stock, fund, rights, bond or certificate from an Iranian ISIN; None when it does not say."""
+    code = (isin or '').upper()
+    return next((kind for prefix, kind in ISIN_KINDS if code.startswith(prefix)), None)
+
+
 def main_board_isin(isin: str | None) -> str | None:
     """The main-board ISIN of a share listed on a secondary board, else None."""
     if isinstance(isin, str) and len(isin) == 12 and isin.startswith('IRO') and isin[-4:] in SECONDARY_BOARDS:
