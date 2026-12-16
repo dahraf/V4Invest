@@ -39,6 +39,7 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     out.mkdir(parents=True)
     for name in ('app.js', 'style.css'):
         shutil.copy(WEB / name, out / name)
+    shutil.copytree(WEB / 'fonts', out / 'fonts')
     html = (WEB / 'index.html').read_text(encoding='utf-8').replace(
         '<meta charset="utf-8">',
         f'<meta charset="utf-8">\n  <meta name="v4i-mode" content="static">\n'

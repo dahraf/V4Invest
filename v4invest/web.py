@@ -22,7 +22,8 @@ from .search import search
 
 STATIC = Path(__file__).resolve().parent.parent / 'web'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
-         '/style.css': ('style.css', 'text/css; charset=utf-8')}
+         '/style.css': ('style.css', 'text/css; charset=utf-8'),
+         '/fonts/Vazirmatn.woff2': ('fonts/Vazirmatn.woff2', 'font/woff2')}
 HEADERS = {
     'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
                                "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
