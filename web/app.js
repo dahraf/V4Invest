@@ -162,7 +162,7 @@ function renderMarkets() {
   });
   rowsInto('m-futures', (markets.ime_futures || { rows: [] }).rows, (r) => [td(r.contract_description, 'small'), tdNum(numOr(r.pl)), tdNum(pctOr(r.plp), tone(Number(r.plp))), tdNum(numOr(r.interest_open)), tdNum(numOr(r.tvol))]);
   const phys = markets.ime_physical || { rows: [] };
-  $('m-phys-day').textContent = phys.rows.length ? `روز معامله: ${faDigits(phys.rows[0].date_trade)} · ${fa.format(phys.count)} عرضه` : '';
+  $('m-phys-day').textContent = phys.rows.length ? `روز معامله: ${faDigits(phys.rows[0].date_trade)}، ${fa.format(phys.count)} عرضه` : '';
   rowsInto('m-phys', phys.rows, (r) => [td(r.l30), td(r.producer, 'small'), td(r.type_contract, 'small'), tdNum(numOr(r.pc)),
     tdNum(numOr(r.volume_offer)), tdNum(numOr(r.demand)), tdNum(numOr(r.volume_contract)), tdNum(r.tval ? compact.format(Number(r.tval)) : '—')]);
   const opt = markets.option || { rows: [] };
@@ -186,10 +186,12 @@ api('/api/meta').then((r) => {
   const c = m.coverage;
   if (!m.demo && c && c.last_trade_date) {
     const day = (t) => new Date(t).toLocaleDateString('fa-IR');
-    $('live').textContent = `داده‌ی واقعی بازار از ${SOURCE_NAME[m.price_source] || m.price_source} · آخرین روز معاملاتی: ${day(c.last_trade_date)}`
+    // Sentences, not a dot-separated list: in Persian fonts "·" looks like a zero, and a date next
+    // to a number reads as one left-to-right run.
+    $('live').textContent = `داده‌ی واقعی بازار از ${SOURCE_NAME[m.price_source] || m.price_source}. آخرین روز معاملاتی ${day(c.last_trade_date)} است.`
       + (c.snapshot_days != null
-        ? ` · ${fa.format(c.snapshot_days)} روز معاملاتی برای همه‌ی نمادها جمع شده و تاریخچه‌ی کامل (تعدیل‌شده) برای ${fa.format(c.instruments_with_history)} نماد دریافت شده است؛ روزانه حدود ۱۸ نماد دیگر اضافه می‌شود`
-        : ` · ${fa.format(c.trading_days)} روز معاملاتی از ${day(c.first_trade_date)} جمع شده است`)
+        ? ` تا امروز ${fa.format(c.snapshot_days)} روز معاملاتی برای همه‌ی نمادها جمع شده و تاریخچه‌ی کامل (تعدیل‌شده) برای ${fa.format(c.instruments_with_history)} نماد دریافت شده است؛ روزانه حدود ۱۸ نماد دیگر اضافه می‌شود`
+        : ` ${fa.format(c.trading_days)} روز معاملاتی از ${day(c.first_trade_date)} جمع شده است`)
       + '. این سامانه ابزار تحقیق است، نه توصیه‌ی خرید یا فروش.';
     $('live').hidden = false;
   }
@@ -250,14 +252,14 @@ function render(d) {
   const id = d.identity, s = d.score;
   $('d-symbol').textContent = id.symbol;
   $('d-name').textContent = id.name;
-  $('d-meta').textContent = [id.sector, id.instrument_type === 'stock' ? 'سهم' : id.instrument_type, `منبع: ${[...new Set(id.records.map((r) => r.source_id))].join('، ')}`].filter(Boolean).join(' · ');
+  $('d-meta').textContent = [id.sector, KIND[id.instrument_type] || id.instrument_type, `منبع: ${[...new Set(id.records.map((r) => (r.source_id.startsWith('brsapi') ? 'BrsApi' : r.source_id)))].join('، ')}`].filter(Boolean).join(' · ');
   const stance = s ? s.stance : 'insufficient_data';
   $('d-stance').textContent = STANCE[stance] + (s && s.preliminary ? ' (اولیه)' : ''); $('d-stance').className = `stance ${stance}`;
   $('d-composite').textContent = s && s.composite != null ? fa1.format(s.composite) + ' از ۱۰۰' : '—';
   $('d-confidence').textContent = s ? fa.format(s.confidence) + '٪' : '—';
   $('d-price').textContent = d.prices ? rial(d.prices.last.close) + ' ریال' : '—';
   const f = d.prices && d.prices.freshness;
-  $('d-fresh').textContent = d.prices ? `آخرین روز معاملاتی: ${new Date(d.prices.last.trade_date).toLocaleDateString('fa-IR')}${f ? ` · وضعیت: ${{ fresh: 'به‌روز', stale: 'قدیمی', unknown: 'نامعلوم', conflict: 'متناقض' }[f.state]}` : ''}` : '';
+  $('d-fresh').textContent = d.prices ? `آخرین روز معاملاتی: ${new Date(d.prices.last.trade_date).toLocaleDateString('fa-IR')}${f ? `، وضعیت: ${{ fresh: 'به‌روز', stale: 'قدیمی', unknown: 'نامعلوم', conflict: 'متناقض' }[f.state]}` : ''}` : '';
   chart(d.chart || []);
 
   const dims = $('dimensions'); dims.replaceChildren();
@@ -380,7 +382,9 @@ function chartInto(box, points) {
 // ---- Market overview -------------------------------------------------------------------
 const WATCH_KEY = 'v4i-watch';
 const watch = new Set(JSON.parse(localStorage.getItem(WATCH_KEY) || '[]'));
-let market = null, sortKey = 'rank', sortDir = 1, filter = 'all';
+let market = null, sortKey = 'rank', sortDir = 1, filter = 'all', shown = 50;
+const PAGE = 50;
+const KIND = { stock: 'سهم', fund: 'صندوق', bond: 'اوراق', certificate: 'گواهی', rights: 'حق تقدم' };
 const compact = new Intl.NumberFormat('fa-IR', { notation: 'compact', maximumFractionDigits: 1 });
 const signed = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + pct.format(v));
 const tone = (v) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'down');
@@ -443,9 +447,9 @@ function sparkline(values) {
 function renderMarket() {
   const s = market.summary;
   $('stats').replaceChildren(
-    stat('ارزش کل بازار (ریال)', s.market_cap ? compact.format(Number(s.market_cap)) : '—'),
-    stat('ارزش معاملات روز (ریال)', s.value ? compact.format(Number(s.value)) : '—'),
-    stat('مثبت / منفی', `${fa.format(s.advancers)} / ${fa.format(s.decliners)}`),
+    stat('ارزش بازار سهام (ریال)', s.market_cap ? compact.format(Number(s.market_cap)) : '—'),
+    stat('ارزش معاملات سهام (ریال)', (s.stock_value || s.value) ? compact.format(Number(s.stock_value || s.value)) : '—'),
+    stat('سهام مثبت / منفی', `${fa.format(s.advancers)} / ${fa.format(s.decliners)}`),
     stat('کاندید خرید / فروش', `${fa.format(s.buy_candidates)} / ${fa.format(s.sell_candidates)}`),
     stat('آخرین روز معاملاتی', s.last_trade_date ? new Date(s.last_trade_date).toLocaleDateString('fa-IR') : '—'));
   moverList('gainers', market.gainers, 'change'); moverList('losers', market.losers, 'change'); moverList('traded', market.most_traded, 'value');
@@ -455,7 +459,7 @@ function renderMarket() {
     const share = total ? Number(sec.market_cap) / total : 0; b.style.flexBasis = `max(110px, ${(share * 240).toFixed(1)}%)`; b.style.minHeight = `${64 + Math.round(share * 160)}px`;
     b.append(el('strong', sec.sector), el('span', signed(sec.change_1d)), el('small', `${fa.format(sec.count)} نماد`));
     b.setAttribute('aria-label', `${sec.sector}، تغییر ${signed(sec.change_1d)}، ${fa.format(sec.count)} نماد`);
-    b.addEventListener('click', () => { $('sector').value = sec.sector; renderTable(); $('market-table').scrollIntoView({ behavior: 'smooth' }); });
+    b.addEventListener('click', () => { $('sector').value = sec.sector; $('kind').value = ''; shown = PAGE; renderTable(); $('market-table').scrollIntoView({ behavior: 'smooth' }); });
     return b;
   }));
   const select = $('sector'), current = select.value;
@@ -465,8 +469,8 @@ function renderMarket() {
 }
 
 function renderTable() {
-  const sector = $('sector').value;
-  let rows = market.rows.filter((r) => (!sector || r.sector === sector)
+  const sector = $('sector').value, kind = $('kind').value;
+  let rows = market.rows.filter((r) => (!sector || r.sector === sector) && (!kind || r.instrument_type === kind)
     && (filter === 'all' || (filter === 'watch' ? watch.has(r.symbol) : r.stance === filter)));
   rows = rows.slice().sort((a, b) => {
     const x = a[sortKey], y = b[sortKey];
@@ -476,7 +480,10 @@ function renderTable() {
   document.querySelectorAll('#market-table th[data-sort]').forEach((th) => {
     th.setAttribute('aria-sort', th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
   });
-  const body = $('market-table').tBodies[0];
+  const body = $('market-table').tBodies[0], more = $('more-rows'), total = rows.length;
+  rows = rows.slice(0, shown);
+  more.hidden = total <= shown;
+  more.textContent = `نمایش ${fa.format(Math.min(PAGE, total - shown))} ردیف دیگر (از ${fa.format(total)})`;
   if (!rows.length) { const tr = el('tr'), td = el('td', filter === 'watch' ? 'واچ‌لیست خالی است؛ با ستاره اضافه کنید.' : 'موردی نیست.'); td.colSpan = 12; tr.append(td); body.replaceChildren(tr); return; }
   body.replaceChildren(...rows.map((r) => {
     const tr = el('tr'); tr.tabIndex = 0;
@@ -487,7 +494,7 @@ function renderTable() {
       localStorage.setItem(WATCH_KEY, JSON.stringify([...watch])); renderTable();
     });
     const sym = el('td', null, 'sym'); sym.append(el('strong', r.symbol), el('span', r.name || ''));
-    const scoreCell = el('td'); scoreCell.append(el('span', `${STANCE[r.stance]}${r.preliminary ? ' (اولیه)' : ''}${r.composite != null ? ' · ' + fa.format(Math.round(r.composite)) : ''}`, `badge ${r.stance}`));
+    const scoreCell = el('td'); scoreCell.append(el('span', `${STANCE[r.stance]}${r.preliminary ? ' (اولیه)' : ''}${r.composite != null ? '، ' + fa.format(Math.round(r.composite)) : ''}`, `badge ${r.stance}`));
     const sparkCell = el('td'); if (r.spark.length > 1) sparkCell.append(sparkline(r.spark));
     const cell = (text, cls) => el('td', text, `num ${cls || ''}`);
     const starCell = el('td'); starCell.append(star);
@@ -507,11 +514,13 @@ document.querySelectorAll('#market-table th[data-sort]').forEach((th) => {
   th.addEventListener('click', sort); th.addEventListener('keydown', (e) => { if (e.key === 'Enter') sort(); });
 });
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
-  filter = b.dataset.filter;
+  filter = b.dataset.filter; shown = PAGE;
   document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
   renderTable();
 }));
-$('sector').addEventListener('change', () => renderTable());
+$('sector').addEventListener('change', () => { shown = PAGE; renderTable(); });
+$('kind').addEventListener('change', () => { shown = PAGE; renderTable(); });
+$('more-rows').addEventListener('click', () => { shown += PAGE; renderTable(); });
 window.addEventListener('hashchange', route);
 const legacy = new URLSearchParams(location.search).get('q');
 if (legacy) { history.replaceState(null, '', location.pathname + `#/s/${encodeURIComponent(legacy)}`); }

@@ -30,7 +30,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from .catalog import import_catalog
+from .catalog import import_catalog, instrument_kind
 from .dossier import initialize_all
 from .flows import import_flows
 from .market_calendar import jalali_to_gregorian
@@ -149,6 +149,9 @@ def normalize(payload, observed_at: str, day: date | None = None) -> dict:
         isin = _text(row.get('isin'))
         if isin and len(isin) == 12 and isin.isalnum():
             entry['isin'] = isin.upper()
+            kind = instrument_kind(entry['isin'])
+            if kind:
+                entry['instrument_type'] = kind
         if _text(row.get('m')):
             entry['market'] = _text(row.get('m'))
         if _text(row.get('cs')):

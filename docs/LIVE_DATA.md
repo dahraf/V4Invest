@@ -111,6 +111,14 @@ exists, or when its symbol is the main symbol plus 2, 3 or 4 with the same code.
 as «کم ر 2» (digit after a space) are separate instruments. The market table and search show one
 row per company or fund; a dossier lists its other boards (`catalog.secondary_listings`).
 
+## Instrument types
+
+The ISIN's first letters give each row a type: `IRO` share, `IRT` fund, `IRR` rights, `IRB` bond,
+`IRE` certificate (electricity and similar). The market page's breadth, market value, gainers,
+losers and most-traded count shares only, so a rights issue up 98% or a fixed-income fund's daily
+turnover no longer fills those lists. Rank is by market value within each type, and the table has a
+type filter (shares by default) and shows 50 rows at a time.
+
 ## Accuracy checks (2026-12-13, against the day's BrsApi snapshot)
 
 - Price is the official closing price (`pc`) for all 1124 instruments traded that day.

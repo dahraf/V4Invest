@@ -150,6 +150,29 @@ class StoreTest(unittest.TestCase):
             self.assertAlmostEqual(top['change_1d'], 1100 / 1040 - 1)
 
 
+class InstrumentTypeTest(unittest.TestCase):
+    def test_kind_from_isin(self):
+        from v4invest.catalog import instrument_kind
+        self.assertEqual([instrument_kind(i) for i in ('IRO1MSMI0001', 'IRT1AYAR0001', 'IRR1FOLD0101',
+                                                       'IRE9P0D01301', 'IRB3TB290001', 'XX', None)],
+                         ['stock', 'fund', 'rights', 'certificate', 'bond', None, None])
+
+    def test_movers_are_shares_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / 'brsapi'
+            brsapi.write_day(store, [row('سهم', isin='IRO1SAHM0001'),
+                                     row('سهمح', isin='IRR1SAHM0101', pc=1500, pl=1500, pmax=1500, py=1000),
+                                     row('صندوق', isin='IRT1SNDQ0001', tval=9999999999)], OBSERVED)
+            db = sqlite3.connect(':memory:')
+            brsapi.build(store, db)
+            market = overview(db, 'brsapi', as_of='2026-12-09T12:00:00+00:00')
+            kinds = {r['symbol']: r['instrument_type'] for r in market['rows']}
+            self.assertEqual(kinds, {'سهم': 'stock', 'سهمح': 'rights', 'صندوق': 'fund'})
+            self.assertEqual([r['symbol'] for r in market['gainers']], ['سهم'])
+            self.assertEqual([r['symbol'] for r in market['most_traded']], ['سهم'])
+            self.assertEqual(market['summary']['advancers'], 1)
+
+
 class FetchTest(unittest.TestCase):
     def test_collection_refused_without_admission_or_key(self):
         with self.assertRaises(ValueError):

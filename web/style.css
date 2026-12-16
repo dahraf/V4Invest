@@ -93,7 +93,8 @@ td.num, th.num { text-align: end; direction: ltr; unicode-bidi: plaintext; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .tabs button { font: inherit; font-size: .85rem; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 12px; min-height: 36px; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-#sector { min-height: 40px; }
+#sector, #kind { min-height: 40px; max-width: 100%; }
+.more { display: block; width: 100%; margin-top: 10px; min-height: 44px; }
 .scroll { overflow-x: auto; }
 #market-table { min-width: 980px; }
 #market-table th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
