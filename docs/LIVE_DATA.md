@@ -131,6 +131,12 @@ Friday, to the last session (Wednesday for the weekend). Such a snapshot is stor
 differs from the last stored day, so a holiday stores nothing. Morning runs at 05:00, 06:00 and
 07:00 Tehran make no request once the day is stored.
 
+A free Cloudflare Worker, `v4invest-collect-trigger` ([code](../ops/cloudflare/collect-trigger.js)),
+starts the workflow at 14:00 and 17:30 Tehran, Saturday to Wednesday, because Cloudflare's cron
+fires on time. It only calls GitHub's workflow-dispatch API, with the Worker secret `GH_TOKEN`: a
+fine-grained token for this repository with only *Actions: read and write*. Without the secret it
+does nothing, and the GitHub schedule still runs. It has no public URL. None of this needs Claude.
+
 ## Limits to know
 
 - About 18 instruments a day get full history and a profile, most traded first (the top 200 in
