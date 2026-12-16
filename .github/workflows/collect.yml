@@ -6,10 +6,13 @@ name: Collect market data
 # commodity exchange's close, per-symbol history up to the daily limit, and the newest Codal
 # announcements. A run with nothing due makes no request. Stored as gzip files on the `data`
 # branch, then the site is rebuilt when something changed.
+# Early-morning runs (05:00-07:00 Tehran) catch a day the afternoon runs missed: until the next
+# session the snapshot still shows the last session's settled close.
 # Needs the BRSAPI_KEY repository secret. Days without trades (holidays) store nothing.
 on:
   schedule:
     - cron: '15,45 9-16 * * 0,1,2,3,6'  # 12:45-20:15 Tehran, Saturday to Wednesday
+    - cron: '30 1-3 * * 0,1,2,3,4,6'  # 05:00-07:00 Tehran, Saturday to Thursday: catch-up
   workflow_dispatch:
     inputs:
       history_budget:

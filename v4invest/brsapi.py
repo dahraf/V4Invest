@@ -23,7 +23,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -119,6 +119,26 @@ WEEKLY_CLOSED = (3, 4)  # Thursday, Friday
 # Continuous trading ends 12:30 Tehran; closing prices settle shortly after. Snapshots taken earlier
 # are intraday and never stored as the day's record.
 SETTLED_AFTER = time(12, 45)
+# Until the next session opens the snapshot still shows the last session's settled close, so an
+# early-morning run (or one on Thursday or Friday) records that day. TSETMC prepares the new day
+# from the pre-opening at 08:30, so morning snapshots count only before 07:30.
+REOPENS_BEFORE = time(7, 30)
+MIN_TRADED = 100  # a morning snapshot with fewer traded symbols was already reset: not stored
+
+
+def recorded_day(observed_at: str) -> date | None:
+    """The market day whose settled close a snapshot taken now shows, or None during a session."""
+    local = datetime.fromisoformat(observed_at).astimezone(MARKET_TZ)
+    day = local.date()
+    if day.weekday() not in WEEKLY_CLOSED:
+        if local.time() >= SETTLED_AFTER:
+            return day
+        if local.time() >= REOPENS_BEFORE:
+            return None  # the session is about to start or running: intraday numbers
+    day -= timedelta(days=1)
+    while day.weekday() in WEEKLY_CLOSED:
+        day -= timedelta(days=1)
+    return day
 
 
 def fingerprint(payload) -> str:
@@ -238,14 +258,16 @@ def _read(path: Path) -> dict:
 def trading_day_of(store: Path, payload, observed_at: str) -> date | None:
     """The market day this snapshot records, or None when it shows no new trading."""
     local = datetime.fromisoformat(observed_at).astimezone(MARKET_TZ)
-    market_day = local.date()
-    if local.time() < SETTLED_AFTER:
-        return None  # before the close settles: intraday numbers, not the day's record
     dated = {trade_date(r.get('ltd')) for r in _rows(payload) if r.get('ltd')}
+    if dated and local.time() >= SETTLED_AFTER and local.date() in dated:
+        return local.date()  # the rows' own trade date settles it
+    market_day = recorded_day(observed_at)
+    if market_day is None:
+        return None  # during a session: intraday numbers, not the day's record
     if dated:
         return market_day if market_day in dated else None
-    if market_day.weekday() in WEEKLY_CLOSED:
-        return None
+    if market_day != local.date() and sum(1 for r in _rows(payload) if (_num(r.get('tno')) or 0) > 0) < MIN_TRADED:
+        return None  # a later-day snapshot already reset for the next session
     earlier = sorted(p for p in store.glob('*.json.gz') if p.name < f'{market_day.isoformat()}.json.gz')
     if earlier and fingerprint(_read(earlier[-1])['payload']) == fingerprint(payload):
         return None  # same numbers as the last stored day: no trading today (holiday)
@@ -314,22 +336,19 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == 'collect':
         observed = datetime.now(timezone.utc).isoformat()
-        local = datetime.fromisoformat(observed).astimezone(MARKET_TZ)
-        if local.weekday() in WEEKLY_CLOSED or local.time() < SETTLED_AFTER:
-            print('before the close settles (12:45 Tehran) or a weekly holiday; no request made')
+        day = recorded_day(observed)
+        if day is None:
+            print('a session is running or about to (07:30-12:45 Tehran); no request made')
             return
-        if (args.out / f'{local.date().isoformat()}.json.gz').exists():
-            print(f'{local.date().isoformat()} already stored; no request made')
+        if (args.out / f'{day.isoformat()}.json.gz').exists():
+            print(f'{day.isoformat()} already stored; no request made')
             return
         payload = fetch(os.environ.get('BRSAPI_KEY', ''))
         data = normalize(payload, observed, trading_day_of(args.out, payload, observed))
         print(f"symbols={len(data['catalog'])} priced={len(data['prices'])} flows={len(data['flows'])} "
               f"skipped={data['skipped']}")
         path = write_day(args.out, payload, observed)
-        local = datetime.fromisoformat(observed).astimezone(MARKET_TZ)
-        reason = ('market still open or closing prices not settled (before 12:45 Tehran)'
-                  if local.time() < SETTLED_AFTER else 'no trading on this market day')
-        print(f'stored {path}' if path else f'{reason}; nothing stored')
+        print(f'stored {path}' if path else f'no new trading for {day.isoformat()}; nothing stored')
     else:
         args.db.parent.mkdir(parents=True, exist_ok=True)
         if args.db.exists():

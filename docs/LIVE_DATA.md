@@ -129,6 +129,22 @@ type filter (shares by default) and shows 50 rows at a time.
 - Market value, P/E and traded value match the snapshot.
 - No two rows share a symbol or a company name.
 
+## Missed days
+
+GitHub starts scheduled runs late or drops them (on 2026-12-14 and 15 the only runs came before
+the open, and those days were lost). The snapshot keeps the last session's settled close until the
+next session, so `recorded_day` assigns a run between 00:00 and 07:30 Tehran, or on Thursday or
+Friday, to the last session (Wednesday for the weekend). Such a snapshot is stored only when at least
+100 symbols show trades, so one already reset for the next day is never stored, and only when it
+differs from the last stored day, so a holiday stores nothing. Morning runs at 05:00, 06:00 and
+07:00 Tehran make no request once the day is stored.
+
+A free Cloudflare Worker, `v4invest-collect-trigger` ([code](../ops/cloudflare/collect-trigger.js)),
+starts the workflow at 14:00 and 17:30 Tehran, Saturday to Wednesday, because Cloudflare's cron
+fires on time. It only calls GitHub's workflow-dispatch API, with the Worker secret `GH_TOKEN`: a
+fine-grained token for this repository with only *Actions: read and write*. Without the secret it
+does nothing, and the GitHub schedule still runs. It has no public URL. None of this needs Claude.
+
 ## Limits to know
 
 - About 18 instruments a day get full history and a profile, most traded first (the top 200 in
