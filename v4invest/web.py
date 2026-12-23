@@ -22,6 +22,7 @@ from .static_site import chart_rows, flow_rows
 
 STATIC = Path(__file__).resolve().parent.parent / 'web'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+         '/markets.js': ('markets.js', 'text/javascript; charset=utf-8'),
          '/style.css': ('style.css', 'text/css; charset=utf-8'),
          '/theme.js': ('theme.js', 'text/javascript; charset=utf-8'),
          '/icon.svg': ('icon.svg', 'image/svg+xml'),

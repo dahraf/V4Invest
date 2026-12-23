@@ -8,6 +8,9 @@ Each service answers for the whole market in one request, so a day costs about a
   Exchange futures, options, deposit certificates (gold, silver, rebar...), commodity funds and
   the physical market's trades of the day (producer, product, price, volume);
 - `commodity`: world prices of precious and base metals and energy (USD);
+- `bond`, `stock_futures`, `warehouse`, `housing`: debt securities (treasury bills, sukuk),
+  futures on shares, warehouse certificates (saffron and others) and housing-loan rights, from the all-symbols service;
+- fund NAVs, one request a fund (nav.py), in the evening run;
 - `codal`: the newest Codal announcements, 20 a page; a run reads pages until it reaches an
   announcement already stored.
 
@@ -31,6 +34,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
+from . import nav
 from .brsapi import SETTLED_AFTER, SOURCE_ID, WEEKLY_CLOSED, _read
 from .brsapi_history import SPACING_SECONDS, _ledger, _save_ledger
 from .prices import MARKET_TZ
@@ -50,7 +54,13 @@ SNAPSHOTS = {
     'ime_physical': ('ime_physical', BASE + 'IME/Physical.php', {}),
     'ime_option': ('ime_option', BASE + 'IME/Option.php', {}),
     'option': ('option', BASE + 'Tsetmc/Option.php', {}),
+    'bond': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 4}),
+    'stock_futures': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 3}),
+    'warehouse': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 2}),
+    'housing': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 5}),
 }
+NAV_URL = BASE + 'Tsetmc/Nav.php'
+NAV_MISSES = 3  # funds in a row without a NAV before the run gives up
 # Free plan, per day (panel 2026-12-12); keep the same margin as the per-symbol services.
 LIMITS = {'index': 95, 'commodity': 1400, 'codal': int(os.environ.get('BRSAPI_DAILY_LIMIT') or 18)}
 DEFAULT_LIMIT = int(os.environ.get('BRSAPI_DAILY_LIMIT') or 18)
@@ -180,6 +190,8 @@ def collect(store: Path, key: str, *, now: datetime | None = None, sleep=time.sl
             _write(target,
                    {'source_id': SOURCE_ID, 'service': name, 'observed_at': now.isoformat(), 'payload': payload})
             done['snapshots'].append(name)
+        if current == 2:
+            done['navs'] = _collect_navs(store, key, now, spend)
         path = store / 'codal' / 'announcements.json.gz'
         known = _read(path)['announcements'] if path.exists() else []
         known_ids = {str(a.get('tracing_no')) for a in known}
@@ -196,6 +208,27 @@ def collect(store: Path, key: str, *, now: datetime | None = None, sleep=time.sl
     except Stop as exc:
         done['stopped'] = str(exc)
     return done
+
+
+def _collect_navs(store: Path, key: str, now: datetime, spend) -> int:
+    known, funds = nav.load(store), nav.quotes(store, items((latest(store, 'ime_fund') or (0, 0, []))[2]))
+    read = misses = 0
+    today = now.astimezone(timezone.utc).date().isoformat()
+    for symbol in nav.order(funds, known, today, DEFAULT_LIMIT):
+        if misses >= NAV_MISSES or not spend('nav'):
+            break
+        try:
+            row = nav.reading(_get(NAV_URL, {'l18': funds[symbol]['symbol']}, key), funds[symbol]['price'], now)
+        except Stop as exc:
+            if 'HTTP 400' not in str(exc) and 'HTTP 404' not in str(exc):  # quota or outage, not this fund
+                _write(store / nav.PATH, {'source_id': SOURCE_ID, 'funds': known})
+                raise
+            row = None
+        nav.add(known, symbol, row, now)
+        read, misses = read + bool(row), 0 if row else misses + 1
+    if read:
+        _write(store / nav.PATH, {'source_id': SOURCE_ID, 'funds': known})
+    return read
 
 
 def latest(store: Path, name: str):

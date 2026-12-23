@@ -37,15 +37,16 @@
         <span>Invest</span>
       </a>
       <nav class="nav" aria-label="بخش‌ها">
-        <a href="#/" data-nav="home">بازار</a>
+        <a href="#/" data-nav="home">نقشه</a>
         <a href="#/screen" data-nav="screen">غربالگر</a>
         <a href="#/watch" data-nav="watch">واچ‌لیست</a>
-        <a href="#/markets" data-nav="markets" data-live>کالا و جهان</a>
+        <a href="#/markets" data-nav="markets" data-live>بازارها</a>
+        <a href="#/calendar" data-nav="calendar" data-live>تقویم</a>
         <a href="#/codal" data-nav="codal" data-live>کدال</a>
         <a href="#/track" data-nav="track" data-live>کارنامه</a>
       </nav>
       <button type="button" class="find" data-open="search">
-        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span>نماد، شرکت یا صنعت</span><kbd>/</kbd>
+        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span>نماد، طلا، اخزا، اختیار</span><kbd>/</kbd>
       </button>
       <button type="button" class="tool" id="unit" aria-label="واحد پول"></button>
       <button type="button" class="tool" id="theme" aria-label="حالت روشن یا تاریک"><svg class="ico" aria-hidden="true"><use href="#i-theme"/></svg></button>
@@ -63,7 +64,7 @@
   </footer>
 
   <nav class="dock" aria-label="بخش‌های اصلی">
-    <a href="#/" data-nav="home"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>بازار</a>
+    <a href="#/" data-nav="home"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>نقشه</a>
     <a href="#/screen" data-nav="screen"><svg class="ico" aria-hidden="true"><use href="#i-filter"/></svg>غربالگر</a>
     <button type="button" data-open="search" class="dock-find"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>جست‌وجو</button>
     <a href="#/watch" data-nav="watch"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>واچ‌لیست</a>
@@ -74,7 +75,7 @@
     <div class="palette-top">
       <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
       <input id="q" type="search" autocomplete="off" spellcheck="false" maxlength="80" enterkeyhint="search"
-             placeholder="مثلاً فولاد، بانک ملت، دارویی" aria-label="نماد، نام شرکت، صنعت یا شناسه ISIN"
+             placeholder="مثلاً فولاد، طلا، اخزا، foolad" aria-label="نماد، نام شرکت، صنعت یا شناسه ISIN"
              role="combobox" aria-expanded="true" aria-controls="hits" aria-autocomplete="list">
       <button type="button" class="tool" data-close aria-label="بستن"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
@@ -86,6 +87,7 @@
   <dialog id="more" class="sheet" aria-label="بیشتر"></dialog>
   <dialog id="lists" class="sheet" aria-label="افزودن به واچ‌لیست"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="markets.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

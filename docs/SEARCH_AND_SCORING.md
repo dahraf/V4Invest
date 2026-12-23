@@ -11,6 +11,10 @@ on the wrong keyboard layout (`t,ghn`) is retried as Persian (`فولاد`). Rec
 share an ISIN are grouped, keep every source's evidence, and are flagged when their names disagree.
 Filters: `market`, `instrument_type`, `sector`; `as_of` gives point-in-time results.
 
+The site adds two things on top (`web/app.js`). A Latin word is also matched by its consonants, so `foolad`,
+`khodro` and `shapna` find فولاد, خودرو and شپنا, and by the company code in the ISIN. `data/more.json` lists what
+is not a symbol page: gold, dollar, world prices, bonds, futures, options, indices and the site's own sections.
+
 Relevance is measured by an evaluation set in `tests/test_search.py` (20 queries; currently MRR 1.0 on the
 synthetic catalog). Add real ambiguous queries there when a real catalog is admitted. Scale: a linear pass
 over the latest catalog records, fine for the few thousand Tehran instruments; switch to an FTS5 trigram
