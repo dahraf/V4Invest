@@ -91,8 +91,14 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
         quote = latest_quote(db, iid, as_of=stamp)
         market_cap = str(price * Decimal(shares['value'])) if shares else (
             str(price * Decimal(quote['shares'])) if quote and quote.get('shares') else None)
-        pe = float(price / Decimal(eps['value'])) if eps and Decimal(eps['value']) > 0 else None
-        if pe is None and not eps and quote and quote.get('reported_eps') and Decimal(quote['reported_eps']) > 0:
+        net = trailing_twelve_months(db, iid, 'net_income', as_of=stamp)
+        if net and quote and quote.get('shares'):
+            # Company profit over today's shares: an EPS from before a capital increase makes a share look too cheap,
+            # and a trailing EPS across one can even turn negative.
+            pe = float(price * Decimal(quote['shares']) / Decimal(net['value'])) if Decimal(net['value']) > 0 else None
+        else:
+            pe = float(price / Decimal(eps['value'])) if eps and Decimal(eps['value']) > 0 else None
+        if pe is None and not eps and not net and quote and quote.get('reported_eps') and Decimal(quote['reported_eps']) > 0:
             pe = float(price / Decimal(quote['reported_eps']))
         row = {
             'instrument_id': iid, 'symbol': info.get('symbol', iid), 'name': info.get('name'),

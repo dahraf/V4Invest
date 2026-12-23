@@ -66,13 +66,13 @@ def _columns_roles(columns: list[str], fiscal_year_end: str | None = None) -> di
         plain = [i for i, c in enumerate(columns) if c and "درصد" not in key(c)]
         return {"current": plain[0]} if plain else {}
     cur_i, cur_d = dated[0]
-    roles["current"] = cur_i
+    roles["current"], last = cur_i, ""
     fy_md = (fiscal_year_end or "")[5:]
     for i, d in dated[1:]:
         if d[5:] == cur_d[5:] and "previous" not in roles:
             roles["previous"] = i
-        elif fy_md and d[5:] == fy_md and "last_year" not in roles:
-            roles["last_year"] = i
+        elif fy_md and d[5:] == fy_md and ("last_year" not in roles or d > last):
+            roles["last_year"], last = i, d  # the newest one: a restated older year may stand before it
     return roles
 
 

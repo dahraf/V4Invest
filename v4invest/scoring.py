@@ -213,7 +213,8 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
             m['buyer_power_20d'] = float(Decimal(flows['buyer_power']))
         if m['median_value_60d'] and flows['individual_net_inflow'] is not None:
             m['net_inflow_ratio_20d'] = float(Decimal(flows['individual_net_inflow'])) / (m['median_value_60d'] * flows['days'])
-    if eps and Decimal(eps['value']) <= 0:
+    earned = net or eps  # net income first: a capital increase distorts a trailing EPS
+    if earned and Decimal(earned['value']) <= 0:
         notes.append('loss-making on trailing earnings')
     return {'metrics': m, 'price': price, 'last_trade_date': rows[-1][0] if rows else None,
             'notes': notes, 'facts': facts_used, 'flows': flows,

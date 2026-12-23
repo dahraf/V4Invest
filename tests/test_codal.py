@@ -142,6 +142,10 @@ class CodalTests(unittest.TestCase):
         self.assertEqual(trailing_twelve_months(db, 'tse:11111', 'net_income')['value'], '30000000')
         self.assertEqual(trailing_twelve_months(db, 'tse:11111', 'eps')['value'], '3')
 
+    def test_the_last_full_year_is_the_newest_one(self):
+        columns = ['1405/06/31 | حسابرسی نشده', 'تجدید ارائه شده 1403/09/30', 'تجدید ارائه شده 1404/09/30 | حسابرسی شده', 'درصد تغییر']
+        self.assertEqual(codal_facts._columns_roles(columns, '1405/09/30'), {'current': 0, 'last_year': 2})
+
     def test_work_lists_unread_companies_and_newer_letters(self):
         self.job().run()
         store, today = self.folder / 's', date(2026, 12, 23)

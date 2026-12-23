@@ -59,6 +59,7 @@ with no trade that day get no price row. The order-book levels are dropped befor
 Zero means missing. When the closing price lies outside the day's high-low range (thin trading),
 the close is kept and the range dropped. Buyer power uses volume per ticket when rial values are
 absent (`flows.flow_summary` basis `volume`), and net individual inflow in rial is then not scored.
+P/E uses company net income over today's share count when Codal statements are read, so a capital increase does not distort it.
 Earnings yield and P/E fall back to the exchange-reported EPS only when no audited fact exists, and
 the score notes it.
 
