@@ -11,20 +11,36 @@ import argparse
 import json
 import shutil
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
-from .catalog import normalize, secondary_listings
-from .dossier import build
-from . import market_wide
+from .catalog import instrument_kind, normalize, secondary_listings
+from .dossier import build, with_score
+from .flows import flow_history
+from . import market_wide, track
 from .market import coverage, overview
 from .market_wide import Extras
 from .prices import best_history
-from .scoring import PROFILES, score_all
+from .scoring import PROFILES, score_all, universe
 from .search import _candidates, search
 
 WEB = Path(__file__).resolve().parent.parent / 'web'
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'self'")
+
+
+def chart_rows(db: sqlite3.Connection, price_source: str, instrument_id: str) -> list[dict]:
+    """The last trading year of prices for the chart: day, open, high, low, close, volume."""
+    return [{'d': r['trade_date'], 'c': r['close'], **{k: r[name] for k, name in
+             (('o', 'open'), ('h', 'high'), ('l', 'low'), ('v', 'volume')) if r.get(name) is not None}}
+            for r in best_history(db, price_source, instrument_id)[-250:] if not r['conflict']]
+
+
+def flow_rows(db: sqlite3.Connection, instrument_id: str) -> list[dict]:
+    """Net individual buying (shares) per session, last 30."""
+    return [{'d': r['trade_date'], 'n': int(r['individual_buy_volume']) - int(r['individual_sell_volume'])}
+            for r in flow_history(db, instrument_id)[-30:]
+            if r.get('individual_buy_volume') is not None and r.get('individual_sell_volume') is not None]
 
 
 def _write(path: Path, payload) -> None:
@@ -37,7 +53,7 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    for name in ('app.js', 'style.css'):
+    for name in ('app.js', 'style.css', 'theme.js', 'icon.svg'):
         shutil.copy(WEB / name, out / name)
     shutil.copytree(WEB / 'fonts', out / 'fonts')
     html = (WEB / 'index.html').read_text(encoding='utf-8').replace(
@@ -49,7 +65,10 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     (out / '.nojekyll').write_text('', encoding='utf-8')
     _write(out / 'data' / 'meta.json', {'demo': demo, 'markets': bool(store), 'profiles': list(PROFILES), 'price_source': price_source,
                                         'coverage': coverage(db, price_source)})
-    scores = {p: score_all(db, price_source, profile=p, action_source=action_source) for p in PROFILES}
+    stamp = datetime.now(timezone.utc).isoformat()
+    metrics = universe(db, price_source, action_source, stamp)  # once for all profiles
+    scores = {p: score_all(db, price_source, profile=p, action_source=action_source, as_of=stamp, metrics=metrics)
+              for p in PROFILES}
     candidates = _candidates(db, None)
     records = [r for r in candidates if r['source_id'] == price_source] or candidates
     folded = secondary_listings(records)
@@ -64,24 +83,28 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     extras = Extras(store) if store else None
     if store:
         _write(out / 'data' / 'markets.json', market_wide.overview(store))
+        _write(out / 'data' / 'track.json', track.evaluate(store))
     index, files = [], 0
     for n, record in enumerate(sorted(records, key=lambda r: r['instrument_id'])):
         file = f'i{n}'
         index.append({'file': file, 'symbol': record['symbol'], 'name': record['name'], 'sector': record.get('sector'),
+                      'type': record.get('instrument_type') or instrument_kind(record.get('isin')),
                       'k_symbol': normalize(record['symbol']), 'k_isin': normalize(record.get('isin', '')) or None,
                       'k_names': [normalize(x) for x in [record['name'], *record.get('aliases', []),
                                                          *([record['name_en']] if record.get('name_en') else [])]]
                       + other_symbols.get(record['instrument_id'], [])})
         hits = search(db, record['symbol'], limit=5, candidates=candidates)
+        first = next(iter(PROFILES))
+        base = build(db, record['symbol'], price_source=price_source, action_source=action_source, profile=first,
+                     as_of=None, scores=scores[first], hits=hits)
+        if base.get('found'):
+            base['chart'] = chart_rows(db, price_source, base['instrument_id'])
+            base['flow_days'] = flow_rows(db, base['instrument_id'])
+            base['boards'] = boards.get(base['instrument_id'], [])
+            if extras:
+                base.update(extras.for_instrument(record['symbol'], record.get('name')))
         for profile in PROFILES:
-            dossier = build(db, record['symbol'], price_source=price_source, action_source=action_source, profile=profile,
-                            scores=scores[profile], hits=hits)
-            if dossier.get('found'):
-                history = best_history(db, price_source, dossier['instrument_id'])[-120:]
-                dossier['chart'] = [{'d': r['trade_date'], 'c': r['close']} for r in history if not r['conflict']]
-                dossier['boards'] = boards.get(dossier['instrument_id'], [])
-                if extras:
-                    dossier.update(extras.for_instrument(record['symbol'], record.get('name')))
+            dossier = with_score(base, scores[profile].get(base['instrument_id'])) if base.get('found') else base
             _write(out / 'data' / 'dossier' / f'{file}-{profile}.json', dossier)
             files += 1
     _write(out / 'data' / 'search.json', index)

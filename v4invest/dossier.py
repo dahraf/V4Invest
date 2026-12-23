@@ -72,14 +72,22 @@ def build(db: sqlite3.Connection, query: str, *, price_source: str, action_sourc
         except ValueError as exc:
             missing.append(f'score: {exc}')
     parts = [1.0, float(bool(history)), float(bool(action_source) or any(r.get('adjustment') == 'adjusted' for r in history)),
-             (len(FACT_METRICS) - len(absent)) / len(FACT_METRICS), float(flows is not None),
-             float(bool(scored) and scored['stance'] != 'insufficient_data')]
+             (len(FACT_METRICS) - len(absent)) / len(FACT_METRICS), float(flows is not None)]
     return {'query': query, 'found': True, 'identity': top, 'other_matches': hits[1:],
             'instrument_id': instrument_id, 'prices': prices, 'corporate_actions': events,
             'fundamentals': fundamentals, 'flows': flows, 'score': scored,
             'quote': latest_quote(db, instrument_id, as_of=as_of),
             'holders': latest_holders(db, instrument_id, as_of=as_of),
-            'missing': missing, 'completeness': round(sum(parts) / len(parts), 2)}
+            'missing': missing, 'completeness': _completeness(parts, scored), 'completeness_parts': parts}
+
+
+def _completeness(parts: list[float], scored: dict | None) -> float:
+    return round((sum(parts) + float(bool(scored) and scored['stance'] != 'insufficient_data')) / (len(parts) + 1), 2)
+
+
+def with_score(dossier: dict, scored: dict | None) -> dict:
+    """The same dossier under another investment profile's score."""
+    return {**dossier, 'score': scored, 'completeness': _completeness(dossier['completeness_parts'], scored)}
 
 
 def main() -> None:

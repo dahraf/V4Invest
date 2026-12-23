@@ -100,7 +100,9 @@ def main() -> None:
     if args.db.exists():
         args.db.unlink()
     with sqlite3.connect(args.db) as db:
-        print('Demo data observed at', build(db, date.today()), '→', args.db)
+        # Observed at 17:00 Tehran: before that hour use yesterday, or every row would lie in the future.
+        day = (datetime.now(timezone.utc) - timedelta(hours=13, minutes=30)).date()
+        print('Demo data observed at', build(db, day), '→', args.db)
 
 
 if __name__ == '__main__':

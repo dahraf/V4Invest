@@ -4,6 +4,7 @@ import json
 import sqlite3
 import unicodedata
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,6 +30,7 @@ SECONDARY_BOARDS = ('0002', '0003', '0004')
 _TRANSLATION = str.maketrans('يىك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'ییک01234567890123456789')
 
 
+@lru_cache(maxsize=65536)
 def normalize(text: str) -> str:
     text = unicodedata.normalize('NFKC', text).translate(_TRANSLATION).casefold()
     return ' '.join(''.join(' ' if ch in '\u200c\u200d' else ch
@@ -51,6 +53,21 @@ def instrument_kind(isin: str | None) -> str | None:
     """stock, fund, rights, bond or certificate from an Iranian ISIN; None when it does not say."""
     code = (isin or '').upper()
     return next((kind for prefix, kind in ISIN_KINDS if code.startswith(prefix)), None)
+
+
+def fund_kind(name: str | None) -> str:
+    """fixed_income, commodity, leveraged, equity or other, from the wording fund names use
+    (there is no field for it): «درآمد ثابت», «-ثابت» or «-د», «طلا»/«کالا», «اهرم», «سهام» or «-س»."""
+    text = normalize(name or '')
+    if 'اهرم' in text:
+        return 'leveraged'
+    if 'ثابت' in text or text.replace(' ', '').endswith('-د'):
+        return 'fixed_income'
+    if any(w in text for w in ('طلا', 'کالا', 'کالای', 'نقره', 'زعفران', 'سکه', 'شمش')):
+        return 'commodity'
+    if any(w in text for w in ('سهام', 'بخش', 'شاخص')) or text.replace(' ', '').endswith('-س'):
+        return 'equity'
+    return 'other'
 
 
 def main_board_isin(isin: str | None) -> str | None:

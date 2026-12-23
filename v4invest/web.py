@@ -16,13 +16,16 @@ from urllib.parse import parse_qs, urlsplit
 
 from .dossier import build
 from .market import coverage, overview
-from .prices import price_history
 from .scoring import PROFILES
 from .search import search
+from .static_site import chart_rows, flow_rows
 
 STATIC = Path(__file__).resolve().parent.parent / 'web'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
          '/style.css': ('style.css', 'text/css; charset=utf-8'),
+         '/theme.js': ('theme.js', 'text/javascript; charset=utf-8'),
+         '/icon.svg': ('icon.svg', 'image/svg+xml'),
+         '/fonts/Manrope-Latin.woff2': ('fonts/Manrope-Latin.woff2', 'font/woff2'),
          '/fonts/Vazirmatn.woff2': ('fonts/Vazirmatn.woff2', 'font/woff2')}
 HEADERS = {
     'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -97,8 +100,8 @@ def make_handler(db_path: Path, price_source: str, action_source: str | None, de
                     result = build(db, query, price_source=price_source, action_source=action_source,
                                    profile=profile)
                     if result.get('found'):
-                        history = price_history(db, price_source, result['instrument_id'])[-120:]
-                        result['chart'] = [{'d': r['trade_date'], 'c': r['close']} for r in history if not r['conflict']]
+                        result['chart'] = chart_rows(db, price_source, result['instrument_id'])
+                        result['flow_days'] = flow_rows(db, result['instrument_id'])
                     return self.json(HTTPStatus.OK, result)
             except ValueError as exc:
                 return self.json(HTTPStatus.BAD_REQUEST, {'error': str(exc)})

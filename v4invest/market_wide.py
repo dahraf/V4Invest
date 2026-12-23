@@ -28,19 +28,24 @@ def _snap(store: Path, name: str):
     return (found[0], found[2]) if found else (None, None)
 
 
+def _traded(payload) -> bool:
+    """An index snapshot of a session; on a closed day the feed shows no trades."""
+    return isinstance(payload, dict) and (payload.get('tno') is None or (_num(payload.get('tno')) or 0) > 0)
+
+
 def _announcement(a: dict) -> dict:
     return _pick(a, ('tracing_no', 'l18', 'l30', 'title', 'code', 'date_send', 'time_send', 'link', 'link_pdf'))
 
 
 def overview(store: Path, codal_rows: int = 150) -> dict:
     out: dict = {'source': 'BrsApi.ir (TSETMC, IME, Codal)'}
-    day, tse = _snap(store, 'index_tse')
-    _, ifb = _snap(store, 'index_ifb')
-    _, selected = _snap(store, 'index_selected')
+    sessions = [(d, p) for d, p in series(store, 'index_tse') if _traded(p)]
+    day, tse = sessions[-1] if sessions else (None, None)
+    ifb = dict(series(store, 'index_ifb')).get(day)
+    selected = dict(series(store, 'index_selected')).get(day)
     out['indices'] = {'day': day, 'tse': tse if isinstance(tse, dict) else None,
                       'ifb': ifb if isinstance(ifb, dict) else None, 'selected': items(selected),
-                      'tse_history': [{'d': d, 'v': p.get('index')} for d, p in series(store, 'index_tse')
-                                      if isinstance(p, dict)]}
+                      'tse_history': [{'d': d, 'v': p.get('index')} for d, p in sessions]}
     day, commodity = _snap(store, 'commodity')
     groups = {'metal_precious': 'فلزات گران‌بها', 'metal_base': 'فلزات اساسی', 'energy': 'انرژی'}
     out['commodity'] = {'day': day, 'groups': [

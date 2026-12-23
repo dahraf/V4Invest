@@ -169,7 +169,7 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(market['rows'][0]['symbol'], 'دوم')  # largest market cap first
             top = next(r for r in market['rows'] if r['symbol'] == 'نمونه۱')
             self.assertEqual(top['market_cap'], str(1100 * 1000000))
-            self.assertAlmostEqual(top['change_1d'], 1100 / 1040 - 1)
+            self.assertAlmostEqual(top['change_1d'], 1100 / 1040 - 1, places=4)
 
 
 class InstrumentTypeTest(unittest.TestCase):

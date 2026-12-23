@@ -8,6 +8,7 @@ explain why they matched. Filters: market, instrument_type, sector.
 import json
 import re
 import sqlite3
+from functools import lru_cache
 
 from .catalog import normalize, search_catalog, utc_stamp
 
@@ -21,9 +22,10 @@ _LATIN_TO_PERSIAN = str.maketrans({
 _ISIN = re.compile(r'^ir[a-z0-9]{10}$')
 
 
-def _trigrams(text: str) -> set[str]:
+@lru_cache(maxsize=65536)
+def _trigrams(text: str) -> frozenset[str]:
     padded = f'  {text} '
-    return {padded[i:i + 3] for i in range(len(padded) - 2)}
+    return frozenset(padded[i:i + 3] for i in range(len(padded) - 2))
 
 
 def _similarity(a: str, b: str) -> float:

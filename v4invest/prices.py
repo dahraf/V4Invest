@@ -160,21 +160,86 @@ def price_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
             for _, observed, record, same_time, versions, url, snapshot in rows]
 
 
+# A dividend, rights issue or split lowers the exchange's previous close below our last close. Under
+# 1% it is indistinguishable from a close revised after our snapshot (gold funds trade past 14:00).
+ACTION_DROP = 0.01
+_SCALED = ('open', 'high', 'low', 'close', 'last')
+
+
+def sessions_between(first: str, second: str) -> int:
+    """Saturday-to-Wednesday days strictly between two dates (missed sessions, holidays included)."""
+    day, end = date.fromisoformat(first) + timedelta(days=1), date.fromisoformat(second)
+    count = 0
+    while day < end:
+        count += day.weekday() not in (3, 4)
+        day += timedelta(days=1)
+    return count
+
+
+def action_factor(yesterday, close, gap: int = 0) -> float | None:
+    """The exchange's adjustment (below 1) implied by its previous close and our last close, or None.
+    After `gap` missed sessions the previous close is a later day's, so only a drop beyond what the
+    price limits allow counts."""
+    if not yesterday or not close or float(close) <= 1 or float(yesterday) <= 1:
+        return None  # untraded secondary boards show a price of 1
+    factor = float(yesterday) / float(close)
+    return factor if factor < (1 - ACTION_DROP) * 0.94 ** min(gap, 12) else None
+
+
+def _exchange_factors(db: sqlite3.Connection, source_id: str, instrument_id: str, raw: list[dict],
+                      as_of: str | None) -> dict[str, Decimal]:
+    """trade_date -> factor for all earlier prices, on days the exchange's own previous close
+    is below our last close: a capital increase, dividend or split took effect that day."""
+    if len(raw) < 2 or db.execute("SELECT 1 FROM sqlite_master WHERE name='market_quotes'").fetchone() is None:
+        return {}
+    stamp = utc_stamp(as_of) if as_of is not None else None
+    before = {day: json.loads(record).get('yesterday_close') for day, record in db.execute(
+        """SELECT trade_date, record_json FROM market_quotes WHERE instrument_id=? AND source_id=?
+           AND trade_date>=? AND (? IS NULL OR observed_at<=?) ORDER BY observed_at""",
+        (instrument_id, source_id, raw[0]['trade_date'], stamp, stamp))}
+    out = {}
+    for prev, row in zip(raw, raw[1:]):
+        gap = sessions_between(prev['trade_date'], row['trade_date'])
+        if action_factor(before.get(row['trade_date']), prev['close'], gap):
+            out[row['trade_date']] = Decimal(before[row['trade_date']]) / Decimal(prev['close'])
+    return out
+
+
 def best_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
                  as_of: str | None = None) -> list[dict]:
-    """Adjusted history before our own daily records begin, then our unadjusted daily records.
+    """Adjusted history before our own daily records begin, then our daily records, rescaled where
+    the exchange adjusted the price so that the series has no artificial jump.
 
     Our records carry the official closing price; a source's adjusted candles close at the last
-    trade, which can differ by a few percent, so on days we hold both our record wins. A
-    corporate action after the adjusted history was fetched is not reflected until it is fetched
-    again (brsapi_history refreshes such instruments first). Rows keep their `adjustment` field
-    so callers can say which basis they used."""
+    trade, which can differ by a few percent, so on days we hold both our record wins. When the
+    exchange's previous close is below our last close, every earlier price is scaled by the
+    ratio; candles fetched after that day already include it and are left alone. Rows keep their
+    `adjustment` field and gain `scaled` when a factor was applied."""
     adjusted = price_history(db, source_id, instrument_id, adjustment='adjusted', as_of=as_of)
     raw = price_history(db, source_id, instrument_id, as_of=as_of)
-    if not adjusted or not raw:
-        return adjusted or raw
+    if not raw:
+        return adjusted
     first = raw[0]['trade_date']
-    return [r for r in adjusted if r['trade_date'] < first] + raw
+    rows = [r for r in adjusted if r['trade_date'] < first] + raw
+    factors = _exchange_factors(db, source_id, instrument_id, raw, as_of)
+    if not factors:
+        return rows
+    out = []
+    for r in rows:
+        factor = Decimal(1)
+        for day, f in factors.items():
+            known = r['adjustment'] == 'adjusted' and _local_day(r['observed_at']) >= day
+            if r['trade_date'] < day and not known:
+                factor *= f
+        if factor != 1:
+            r = {**r, 'scaled': True, **{k: format((Decimal(r[k]) * factor).quantize(Decimal('0.01')).normalize(), 'f')
+                                         for k in _SCALED if r.get(k) is not None}}
+        out.append(r)
+    return out
+
+
+def _local_day(stamp: str) -> str:
+    return datetime.fromisoformat(stamp).astimezone(MARKET_TZ).date().isoformat()
 
 
 def freshness(db: sqlite3.Connection, source_id: str, instrument_id: str, *, now: str,
