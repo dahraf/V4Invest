@@ -16,7 +16,6 @@ from urllib.parse import parse_qs, urlsplit
 
 from .dossier import build
 from .market import coverage, overview
-from .scoring import PROFILES
 from .search import search
 from .static_site import chart_rows, flow_rows
 
@@ -75,16 +74,12 @@ def make_handler(db_path: Path, price_source: str, action_source: str | None, de
             if url.path == '/api/meta':
                 with sqlite3.connect(uri, uri=True) as db:
                     cover = coverage(db, price_source)
-                return self.json(HTTPStatus.OK, {'demo': demo, 'profiles': list(PROFILES), 'price_source': price_source,
+                return self.json(HTTPStatus.OK, {'demo': demo, 'price_source': price_source,
                                                  'coverage': cover})
             if url.path == '/api/market':
-                profile = params.get('profile', 'balanced')
-                if profile not in PROFILES:
-                    return self.json(HTTPStatus.BAD_REQUEST, {'error': 'unknown profile'})
                 try:
                     with sqlite3.connect(uri, uri=True) as db:
-                        return self.json(HTTPStatus.OK, overview(db, price_source, action_source=action_source,
-                                                                 profile=profile))
+                        return self.json(HTTPStatus.OK, overview(db, price_source, action_source=action_source))
                 except sqlite3.Error:
                     return self.json(HTTPStatus.SERVICE_UNAVAILABLE, {'error': 'database unavailable'})
             if url.path not in ('/api/search', '/api/dossier'):
@@ -95,11 +90,7 @@ def make_handler(db_path: Path, price_source: str, action_source: str | None, de
                 with sqlite3.connect(uri, uri=True) as db:
                     if url.path == '/api/search':
                         return self.json(HTTPStatus.OK, search(db, query, limit=8))
-                    profile = params.get('profile', 'balanced')
-                    if profile not in PROFILES:
-                        return self.json(HTTPStatus.BAD_REQUEST, {'error': 'unknown profile'})
-                    result = build(db, query, price_source=price_source, action_source=action_source,
-                                   profile=profile)
+                    result = build(db, query, price_source=price_source, action_source=action_source)
                     if result.get('found'):
                         result['chart'] = chart_rows(db, price_source, result['instrument_id'])
                         result['flow_days'] = flow_rows(db, result['instrument_id'])

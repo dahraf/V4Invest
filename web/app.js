@@ -61,13 +61,25 @@ const day = (iso, kind = 'long') => (!iso ? '' : kind === 'month' ? day(iso, 'fu
 const DIMS = [['momentum', 'روند'], ['risk', 'کم‌ریسکی'], ['liquidity', 'نقدشوندگی'], ['valuation', 'ارزندگی'], ['quality', 'کیفیت سود'], ['flow', 'پول حقیقی']];
 const DIM_NOTE = { momentum: 'بازده‌ی اخیر و جای قیمت نسبت به میانگین‌ها', risk: 'نوسان کمتر و افت کمتر امتیاز بیشتری دارد', liquidity: 'ارزش معاملات روزانه و سهام شناور',
   valuation: 'قیمت نسبت به سود، در مقایسه با هم‌صنعتی‌ها', quality: 'سودآوری در صورت‌های مالی', flow: 'قدرت خرید حقیقی‌ها نسبت به فروش' };
-const STANCE = { buy_candidate: 'کاندید خرید', hold: 'خنثی', sell_candidate: 'کاندید فروش' };
+const STANCE = { buy_candidate: 'قوی', hold: 'متوسط', sell_candidate: 'ضعیف' };
 const KIND = { stock: 'سهام', fund: 'صندوق', rights: 'حق تقدم', certificate: 'گواهی', bond: 'اوراق' };
 const FUND = { equity: 'سهامی', leveraged: 'اهرمی', commodity: 'طلا و کالا', fixed_income: 'درآمد ثابت', other: 'سایر' };
-const PROFILE = {
-  balanced: ['متعادل', 'همه‌ی معیارها را می‌بیند و به ارزندگی و کیفیت کمی بیشتر وزن می‌دهد.'],
-  value: ['ارزشی', 'دنبال سهم ارزان و سودده است و به روند قیمت تقریباً کاری ندارد.'],
-  momentum: ['روندی', 'دنبال سهم‌هایی است که قیمت و پول حقیقی همراهشان است.'] };
+// Beside the main score, two plain questions answered only by the dimensions they name.
+const LOOK = { cheap: 'ارزان است؟', rising: 'رو به رشد است؟' };
+function look(k, dims) { // dims in the order of DIMS
+  const [trend, , , worth, , money] = dims || [];
+  return k === 'cheap' ? worth ?? null : trend == null ? null : money == null ? trend : trend * 0.6 + money * 0.4;
+}
+const than = (x, good, middle, bad) => (x >= 60 ? good : x <= 40 ? bad : middle);
+function lookText(k, s) {
+  const dim = (d) => s.dimensions[d].score;
+  if (k === 'cheap') {
+    const peers = Object.values(s.metrics).some((m) => m.dimension === 'valuation' && m.method.endsWith('in sector')) ? 'هم‌صنعتی‌ها' : 'سهم‌ها';
+    return than(dim('valuation'), `نسبت به سود و فروشش، ارزان‌تر از بیشتر ${peers} است.`, `نسبت به سود و فروشش، نه ارزان است و نه گران.`, `نسبت به سود و فروشش، گران‌تر از بیشتر ${peers} است.`);
+  }
+  const t = than(dim('momentum'), 'قیمتش بهتر از بیشتر سهم‌ها رشد کرده', 'رشد قیمتش در حد میانه‌ی بازار است', 'قیمتش ضعیف‌تر از بیشتر سهم‌ها رشد کرده');
+  return dim('flow') == null ? `${t}.` : `${t} و ${than(dim('flow'), 'حقیقی‌ها پررنگ‌تر می‌خرند', 'خرید حقیقی‌ها معمولی است', 'حقیقی‌ها کمتر خریدارند')}.`;
+}
 const METRIC = {
   return_5d: ['بازده‌ی 5 روز', share], return_20d: ['بازده‌ی 20 روز', share], return_60d: ['بازده‌ی 60 روز', share], return_120d: ['بازده‌ی 120 روز', share],
   above_sma50: ['فاصله از میانگین 50 روزه', share], sma50_over_sma200: ['میانگین 50 به 200 روزه', share], range_position_52w: ['جای قیمت در بازه‌ی یک‌ساله', share],
@@ -78,8 +90,8 @@ const METRIC = {
 const FACT = { revenue: 'درآمد', gross_profit: 'سود ناخالص', operating_income: 'سود عملیاتی', net_income: 'سود خالص', operating_cash_flow: 'جریان نقد عملیاتی',
   eps: 'سود هر سهم', dps: 'سود نقدی هر سهم', total_assets: 'دارایی‌ها', total_liabilities: 'بدهی‌ها', total_equity: 'حقوق صاحبان سهام', shares_outstanding: 'تعداد سهام' };
 function reason(r) {
-  const fixed = { 'capped at hold: preliminary': 'تا داده کامل نشود، خنثی می‌ماند.', 'capped at hold: low liquidity': 'به‌خاطر نقدشوندگی کم، بالاتر از خنثی نمی‌رود.',
-    'capped at hold: loss-making': 'شرکت زیان‌ده است، پس بالاتر از خنثی نمی‌رود.', 'loss-making on trailing earnings': 'شرکت در دوازده ماه اخیر زیان داده است.',
+  const fixed = { 'capped at hold: preliminary': 'تا داده کامل نشود، متوسط می‌ماند.', 'capped at hold: low liquidity': 'به‌خاطر نقدشوندگی کم، بالاتر از متوسط نمی‌رود.',
+    'capped at hold: loss-making': 'شرکت زیان‌ده است، پس بالاتر از متوسط نمی‌رود.', 'loss-making on trailing earnings': 'شرکت در دوازده ماه اخیر زیان داده است.',
     'no corporate-action source; unadjusted prices used': 'تاریخچه‌ی تعدیل‌شده هنوز دریافت نشده است.', 'no valuation: investment company without a net asset value': 'برای شرکت سرمایه‌گذاری، P/E معیار ارزانی نیست. بدون NAV، ارزندگی حساب نمی‌شود.',
     'price data stale': 'قیمت قدیمی است؛ نماد این روزها معامله نشده.', 'conflicting financial facts': 'منابع درباره‌ی صورت‌های مالی یکی نیستند.', 'conflicting price days excluded': 'روزهایی با قیمت متناقض کنار گذاشته شد.' }[r];
   if (fixed) return fixed;
@@ -100,14 +112,13 @@ function json(url) {
   }
   return cache.get(url);
 }
-let profile = PROFILE[load('v4i-profile', 'balanced')] ? load('v4i-profile', 'balanced') : 'balanced';
 const getMeta = () => json(STATIC ? 'data/meta.json' : '/api/meta');
 const getMarkets = () => json(STATIC ? 'data/markets.json' : '/api/markets');
 const getTrack = () => json(STATIC ? 'data/track.json' : '/api/track');
-const markets = new Map();
+let marketData;
 async function getMarket() {
-  if (!markets.has(profile)) {
-    const data = await json(STATIC ? `data/market-${profile}.json` : `/api/market?profile=${profile}`);
+  if (!marketData) {
+    const data = await json(STATIC ? 'data/market-balanced.json' : '/api/market');
     for (const r of data.rows) {
       Object.assign(r, { symbol: clean(r.symbol), name: clean(r.name), sector: clean(r.sector) || 'سایر', instrument_type: r.instrument_type || 'stock',
         price: num(r.price), cap: num(r.market_cap), val: num(r.value), net: num(r.net_individual), spark: r.spark.map(Number) });
@@ -116,9 +127,9 @@ async function getMarket() {
     }
     data.by = new Map(data.rows.map((r) => [r.symbol, r]));
     data.stocks = data.rows.filter((r) => r.instrument_type === 'stock');
-    markets.set(profile, data);
+    marketData = data;
   }
-  return markets.get(profile);
+  return marketData;
 }
 const AR = { 'ي': 'ی', 'ى': 'ی', 'ك': 'ک' };
 const KEYS = { q: 'ض', w: 'ص', e: 'ث', r: 'ق', t: 'ف', y: 'غ', u: 'ع', i: 'ه', o: 'خ', p: 'ح', '[': 'ج', ']': 'چ', a: 'ش', s: 'س', d: 'ی', f: 'ب', g: 'ل', h: 'ا', j: 'ت', k: 'ن', l: 'م', ';': 'ک', "'": 'گ', z: 'ظ', x: 'ط', c: 'ز', v: 'ر', b: 'ذ', n: 'د', m: 'پ', ',': 'و', '\\': 'پ', H: 'آ' };
@@ -185,10 +196,10 @@ async function find(query) {
     .map((x) => ({ symbol: clean(x.r.symbol), name: clean(x.r.name), file: x.r.file, score: x.score }));
 }
 async function getDossier(symbol) {
-  if (!STATIC) { const d = await json(`/api/dossier?q=${encodeURIComponent(symbol)}&profile=${profile}`); return d.found ? d : null; }
+  if (!STATIC) { const d = await json(`/api/dossier?q=${encodeURIComponent(symbol)}`); return d.found ? d : null; }
   const index = await json('data/search.json'), key = norm(symbol);
   const file = (index.find((r) => r.k_symbol === key) || index.find((r) => r.k_names.includes(key)))?.file;
-  return file ? json(`data/dossier/${file}-${profile}.json`) : null;
+  return file ? json(`data/dossier/${file}.json`) : null;
 }
 
 // ---- Watchlists: kept on this device. Everything goes through `lists`, so an account can take over storage later. -------
@@ -343,11 +354,15 @@ function marketMap(market) {
 }
 
 // ---- Rows: a table on wide screens, a list on phones ------------------------------------------------------
+const lookOf = (r, k) => (r.composite == null || r.stance === 'insufficient_data' ? null : look(k, r.dims));
+const lookRank = (r, k) => { const x = lookOf(r, k); return x == null ? null : x + (r.preliminary ? 0 : 1000); };
+const lookCell = (k) => (r) => { const x = lookOf(r, k); return n(x == null ? null : Math.round(x), r.preliminary ? 'dim' : ''); };
 const COLS = {
   symbol: ['نماد', (r) => r.symbol], price: ['قیمت', (r) => r.price], change_1d: ['روز', (r) => r.change_1d], change_7d: ['هفته', (r) => r.change_7d], change_30d: ['ماه', (r) => r.change_30d],
   cap: ['ارزش بازار', (r) => r.cap], val: ['ارزش معاملات', (r) => r.val], pe: ['P/E', (r) => r.pe], power: ['قدرت خریدار', (r) => r.buyer_power],
   // Complete scores first: a high preliminary number is not a better share.
-  composite: ['امتیاز', (r) => (r.composite == null || r.stance === 'insufficient_data' ? null : r.composite + (r.preliminary ? 0 : 1000))] };
+  composite: ['امتیاز', (r) => (r.composite == null || r.stance === 'insufficient_data' ? null : r.composite + (r.preliminary ? 0 : 1000))],
+  cheap: ['ارزان', (r) => lookRank(r, 'cheap')], rising: ['رو به رشد', (r) => lookRank(r, 'rising')] };
 function sortRows(rows, key, dir) {
   const get = COLS[key][1];
   return rows.slice().sort((a, b) => { const x = get(a), y = get(b); if (x == null) return y == null ? 0 : 1; if (y == null) return -1; return (typeof x === 'string' ? x.localeCompare(y, 'fa') : x - y) * dir; });
@@ -357,14 +372,14 @@ function rowsView(rows, { sort, onSort, onStar, funds } = {}) {
   const id = (r) => h('a', { class: 'who', href: link(r.symbol) }, h('b', null, r.symbol), h('span', null, r.name));
   const head = (key) => { const active = sort?.key === key; return h('th', { scope: 'col', class: key === 'symbol' ? '' : 'num', 'aria-sort': active ? (sort.dir > 0 ? 'ascending' : 'descending') : null },
     onSort ? h('button', { type: 'button', on: { click: () => onSort(key) } }, COLS[key][0]) : COLS[key][0]); };
-  const keys = Object.keys(COLS).filter((k) => !(funds && ['pe', 'composite'].includes(k)));
+  const keys = Object.keys(COLS).filter((k) => !(funds && ['pe', 'composite'].includes(k)) && (!LOOK[k] || (!funds && sort?.key === k)));
   const cell = { symbol: id, price: (r) => n(price(r.price)), change_1d: (r) => move(r.change_1d), change_7d: (r) => (r.change_7d == null ? n(null, 'dim') : move(r.change_7d)), change_30d: (r) => (r.change_30d == null ? n(null, 'dim') : move(r.change_30d)),
-    cap: (r) => q(big(r.cap)), val: (r) => q(big(r.val)), pe: (r) => h('span', { class: 'two' }, n(dec(r.pe)), r.sector_pe ? h('small', null, 'صنعت ', n(dec(r.sector_pe))) : null), power: (r) => n(r.buyer_power == null ? null : N2.format(r.buyer_power), r.buyer_power >= 1.2 ? 'up' : r.buyer_power <= 0.8 ? 'down' : ''), composite: scoreCell };
+    cap: (r) => q(big(r.cap)), val: (r) => q(big(r.val)), pe: (r) => h('span', { class: 'two' }, n(dec(r.pe)), r.sector_pe ? h('small', null, 'صنعت ', n(dec(r.sector_pe))) : null), power: (r) => n(r.buyer_power == null ? null : N2.format(r.buyer_power), r.buyer_power >= 1.2 ? 'up' : r.buyer_power <= 0.8 ? 'down' : ''), composite: scoreCell, cheap: lookCell('cheap'), rising: lookCell('rising') };
   return h('div', { class: 'rows' },
     h('div', { class: 'table-box' }, h('table', { class: 'grid' }, h('thead', null, h('tr', null, h('th', { class: 'c-star' }, h('span', { class: 'sr' }, 'واچ‌لیست')), keys.map(head), h('th', { class: 'c-spark' }, 'روند'))),
       h('tbody', null, rows.map((r) => h('tr', { on: { click: open(r) } }, h('td', { class: 'c-star' }, star(r.symbol, onStar)), keys.map((k) => h('td', { class: k === 'symbol' ? 'c-who' : 'num' }, cell[k](r))), h('td', { class: 'c-spark' }, spark(r.spark))))))),
     h('ul', { class: 'cards' }, rows.map((r) => h('li', { on: { click: open(r) } }, star(r.symbol, onStar), id(r), spark(r.spark) || h('span'), h('span', { class: 'end' }, n(price(r.price), 'strong'), move(r.change_1d)),
-      funds ? null : h('span', { class: 'under' }, scoreCell(r), r.pe ? n(`P/E ${dec(r.pe)}`, 'dim small') : null)))));
+      funds ? null : h('span', { class: 'under' }, scoreCell(r), LOOK[sort?.key] ? h('span', { class: 'small' }, COLS[sort.key][0], ' ', lookCell(sort.key)(r)) : r.pe ? n(`P/E ${dec(r.pe)}`, 'dim small') : null)))));
 }
 
 // ---- Pages ---------------------------------------------------------------------------------------------
@@ -440,8 +455,7 @@ async function screen(params) {
       h('button', { type: 'button', class: 'btn phone-only', 'aria-expanded': String(open), on: { click: () => { open = !open; draw(); } } }, icon('filter'), 'فیلتر', chosen ? n(chosen) : null),
       stock ? select('صنعت', Object.fromEntries([['', 'همه‌ی صنعت‌ها'], ...sectors.map((x) => [x, x])]), 'sector') : null, stock ? select('P/E', PE, 'pe') : null,
       f.kind === 'fund' ? select('نوع صندوق', { '': 'همه‌ی صندوق‌ها', ...FUND }, 'fund') : null, select('اندازه', SIZE, 'size'),
-      stock ? h('label', { class: 'pick' }, h('span', null, 'امتیاز با نگاه'), h('select', { on: { change: (e) => setProfile(e.target.value) } }, Object.entries(PROFILE).map(([k, x]) => h('option', { value: k, selected: k === profile }, x[0])))) : null,
-      h('label', { class: 'pick phone-only' }, h('span', null, 'مرتب بر اساس'), h('select', { on: { change: (e) => { sort = { key: e.target.value, dir: e.target.value === 'symbol' || e.target.value === 'pe' ? 1 : -1 }; draw(); } } }, Object.entries(COLS).map(([k, x]) => h('option', { value: k, selected: k === sort.key }, x[0])))));
+      h('label', { class: 'pick' }, h('span', null, 'مرتب بر اساس'), h('select', { on: { change: (e) => { sort = { key: e.target.value, dir: e.target.value === 'symbol' || e.target.value === 'pe' ? 1 : -1 }; draw(); } } }, Object.entries(COLS).filter(([k]) => stock || !(LOOK[k] || ['pe', 'composite'].includes(k))).map(([k, x]) => h('option', { value: k, selected: k === sort.key }, x[0])))));
     fill(out, h('div', { class: 'result-line' }, h('p', { role: 'status' }, n(int(rows.length)), ` ${KIND[f.kind] === 'سهام' ? 'سهم' : 'نماد'}`), active.length ? h('button', { type: 'button', class: 'text-btn', on: { click: () => { Object.assign(f, { view: 'all', kind: 'stock', fund: '', sector: '', pe: '', size: '' }); sort = { key: 'cap', dir: -1 }; draw(); } } }, 'پاک کردن فیلترها') : null),
       rows.length ? rowsView(rows.slice(0, shown), { sort, funds: !stock, onSort: (key) => { sort = { key, dir: sort.key === key ? -sort.dir : key === 'symbol' || key === 'pe' ? 1 : -1 }; draw(); } })
         : empty('نمادی با این شرط‌ها نیست', 'یکی از فیلترها را بازتر کن.'),
@@ -550,13 +564,18 @@ async function dossier(symbol) {
   let scorePanel = null;
   if (s && stock) {
     const known = DIMS.filter(([k]) => s.dimensions[k].score != null), missing = DIMS.filter(([k]) => s.dimensions[k].score == null), words = s.reasons.map(reason).filter(Boolean);
-    const line = (list) => list.map((t) => { const at = t.lastIndexOf(' '), k = t.slice(0, at), m = s.metrics[k]; return METRIC[k] ? h('li', null, METRIC[k][0], ' ', q(METRIC[k][1](m.value))) : null; });
+    const looks = s.composite == null || s.stance === 'insufficient_data' ? [] : Object.keys(LOOK).map((k) => [k, look(k, DIMS.map(([x]) => s.dimensions[x].score))]).filter(([, x]) => x != null);
+    const line = (list, good) => list.map((t) => { const k = t.slice(0, t.lastIndexOf(' ')), m = s.metrics[k]; if (!METRIC[k]) return null;
+      const part = Math.min(99, Math.round(good ? m.score : 100 - m.score)), who = m.method.endsWith('in sector') ? 'هم‌صنعتی‌ها' : 'سهم‌ها';
+      return h('li', null, METRIC[k][0], ' ', q(METRIC[k][1](m.value)), m.method.startsWith('percentile') ? h('small', null, good ? 'بهتر از ' : 'ضعیف‌تر از ', n(`${part}%`), ` ${who}`) : null); });
     const verdict = s.composite == null ? 'داده برای امتیاز کم است' : s.preliminary ? 'امتیاز اولیه' : STANCE[s.stance] || 'داده برای امتیاز کم است';
     scorePanel = h('section', { class: 'panel score-panel' },
-      h('div', { class: 'block-head' }, h('h2', null, 'امتیاز V4'), segment('نگاه', Object.fromEntries(Object.entries(PROFILE).map(([k, x]) => [k, x[0]])), profile, setProfile)),
-      h('div', { class: 'verdict' }, n(s.composite == null || s.stance === 'insufficient_data' ? '–' : Math.round(s.composite), 'huge'), h('div', null, h('b', { class: s.preliminary ? 'early' : s.stance }, verdict), h('p', null, s.preliminary || s.stance === 'insufficient_data' ? `فقط ${known.length} معیار از ${DIMS.length} داده دارد. فعلاً مبنای تصمیم نیست.` : PROFILE[profile][1]))),
+      h('h2', null, 'امتیاز V4'),
+      h('div', { class: 'verdict' }, n(s.composite == null || s.stance === 'insufficient_data' ? '–' : Math.round(s.composite), 'huge'), h('div', null, h('b', { class: s.preliminary ? 'early' : s.stance }, verdict), h('p', null, s.preliminary || s.stance === 'insufficient_data' ? `فقط ${known.length} معیار از ${DIMS.length} داده دارد. فعلاً مبنای تصمیم نیست.` : 'از 100، در مقایسه با بقیه‌ی سهم‌ها. از 65 به بالا قوی و از 35 به پایین ضعیف است.'))),
+      looks.length ? h('div', { class: 'looks' }, looks.map(([k, x]) => h('div', null, h('h3', null, LOOK[k]), h('p', { class: 'look-n' }, h('b', null, than(x, 'بله', 'تا حدی', 'نه')), n(Math.round(x))), h('p', null, lookText(k, s))))) : null,
+      h('h3', { class: 'dims-title' }, 'شش معیار'),
       h('ul', { class: 'dims' }, DIMS.map(([k, name]) => { const x = s.dimensions[k].score; return h('li', { class: x == null ? 'none' : '', title: DIM_NOTE[k] }, h('span', null, name), h('div', { class: 'track', role: 'meter', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': x ?? 0, 'aria-valuetext': x == null ? 'بدون داده' : String(Math.round(x)) }, h('i', { style: { width: `${x ?? 0}%` } })), x == null ? h('span', { class: 'dim small' }, 'بدون داده') : n(Math.round(x))); })),
-      s.strengths.length || s.weaknesses.length ? h('div', { class: 'why' }, s.strengths.length ? h('div', null, h('h3', { class: 'up' }, 'به نفعش'), h('ul', null, line(s.strengths))) : null, s.weaknesses.length ? h('div', null, h('h3', { class: 'down' }, 'به ضررش'), h('ul', null, line(s.weaknesses))) : null) : null,
+      s.strengths.length || s.weaknesses.length ? h('div', { class: 'why' }, s.strengths.length ? h('div', null, h('h3', { class: 'up' }, 'نقطه‌های قوت'), h('ul', null, line(s.strengths, true))) : null, s.weaknesses.length ? h('div', null, h('h3', { class: 'down' }, 'نقطه‌های ضعف'), h('ul', null, line(s.weaknesses, false))) : null) : null,
       h('details', null, h('summary', null, 'این امتیاز روی چه داده‌ای است؟'), h('ul', { class: 'notes' }, h('li', null, 'اطمینان داده ', n(`${s.confidence}%`), missing.length ? `؛ جای ${missing.map((x) => x[1]).join('، ')} خالی است.` : '.'), words.map((w) => h('li', null, w))),
         h('table', { class: 'mini' }, h('thead', null, h('tr', null, h('th', null, 'معیار'), h('th', { class: 'num' }, 'مقدار'), h('th', { class: 'num' }, 'امتیاز'))), h('tbody', null, Object.entries(s.metrics).map(([k, m]) => (METRIC[k] ? h('tr', null, h('td', null, METRIC[k][0]), h('td', { class: 'num' }, q(METRIC[k][1](m.value))), h('td', { class: 'num' }, n(Math.round(m.score)))) : null))))));
   }
@@ -610,7 +629,7 @@ async function codalPage() {
   draw(); fill(view, h('div', { class: 'wrap narrow' }, pageHead('کدال', `آخرین ${all.length} اطلاعیه‌ی ناشران.`), h('input', { class: 'field', type: 'search', placeholder: 'نماد یا بخشی از عنوان', 'aria-label': 'جست‌وجو در اطلاعیه‌ها', on: { input: (e) => { text = e.target.value; draw(); } } }), chips, out));
 }
 async function trackPage() {
-  const t = await getTrack().catch(() => null), ready = (t?.horizons || []).filter((x) => x.days), NAMES = { buy_candidate: 'کاندید خرید', hold: 'خنثی', sell_candidate: 'کاندید فروش', top_fifth: 'یک‌پنجم بالای امتیازها', bottom_fifth: 'یک‌پنجم پایین امتیازها' };
+  const t = await getTrack().catch(() => null), ready = (t?.horizons || []).filter((x) => x.days), NAMES = { buy_candidate: 'قوی', hold: 'متوسط', sell_candidate: 'ضعیف', top_fifth: 'یک‌پنجم بالای امتیازها', bottom_fifth: 'یک‌پنجم پایین امتیازها' };
   fill(view, h('div', { class: 'wrap narrow' }, pageHead('کارنامه‌ی امتیازها', 'امتیاز هر روز همان روز ثبت می‌شود و دیگر عوض نمی‌شود. اینجا می‌بینی بعدش چه شد.'),
     ready.length ? ready.map((x) => h('section', { class: 'panel' }, h('h2', null, `${x.sessions} روز معاملاتی بعد`), h('p', { class: 'lead' }, `از ${x.days} روز ثبت‌شده. میانگین بازده‌ی همه‌ی سهم‌ها در این مدت `, move(x.market), ' بود.'),
       h('div', { class: 'table-box' }, h('table', { class: 'mini' }, h('thead', null, h('tr', null, h('th', null, 'گروه'), h('th', { class: 'num' }, 'اختلاف با میانگین'), h('th', { class: 'num' }, 'بهتر از میانگین'), h('th', { class: 'num' }, 'تعداد'))), h('tbody', null, Object.entries(x.groups).map(([k, g]) => h('tr', null, h('td', null, NAMES[k] || k), h('td', { class: 'num' }, move(g.excess)), h('td', { class: 'num' }, n(`${Math.round(g.beat * 100)}%`)), h('td', { class: 'num' }, n(int(g.n)))))))))) : empty('هنوز برای قضاوت زود است', t?.recorded_days ? `امتیاز ${t.recorded_days} روز معاملاتی ثبت شده است. نخستین سنجش پس از 5 روز معاملاتی اینجا می‌آید.` : 'ثبت روزانه‌ی امتیازها از نخستین روز معاملاتی بعد شروع می‌شود و پس از 5 روز معاملاتی نخستین سنجش اینجا می‌آید.'),
@@ -623,7 +642,7 @@ async function aboutPage() {
     c.instruments_with_history != null && !m.demo ? h('p', null, `تاریخچه‌ی بلند قیمت برای ${c.instruments_with_history} نماد رسیده است و هر روز تا 18 نماد دیگر اضافه می‌شود. برای بقیه ${c.snapshot_days} روز داریم؛ به همین خاطر فعلاً ${market.summary.full_scores} سهم امتیاز کامل دارد.`) : null,
     h('h2', null, 'امتیاز چطور ساخته می‌شود؟'), h('p', null, 'هر سهم در شش معیار با سهم‌های دیگر مقایسه می‌شود و عددی از 0 تا 100 می‌گیرد. ارزندگی با هم‌صنعتی‌ها سنجیده می‌شود. معیاری که داده ندارد خالی می‌ماند و حدس زده نمی‌شود.'),
     h('dl', { class: 'terms' }, DIMS.map(([k, name]) => h('div', null, h('dt', null, name), h('dd', null, DIM_NOTE[k])))),
-    h('h2', null, 'سه نگاه'), h('dl', { class: 'terms' }, Object.values(PROFILE).map(([name, text]) => h('div', null, h('dt', null, name), h('dd', null, text)))),
+    h('h2', null, 'سه نمره'), h('dl', { class: 'terms' }, [['امتیاز V4', 'نمره‌ی اصلی از هر شش معیار: ارزندگی 25%، روند و کیفیت سود هر کدام 20%، کم‌ریسکی 15%، نقدشوندگی و پول حقیقی هر کدام 10%. اگر معیاری داده نداشته باشد، وزنش میان بقیه پخش می‌شود.'], [LOOK.cheap, 'فقط معیار ارزندگی.'], [LOOK.rising, 'روند 60% و پول حقیقی 40%.']].map(([name, text]) => h('div', null, h('dt', null, name), h('dd', null, text)))), h('p', null, 'از 60 به بالا «بله»، از 40 به پایین «نه» و میان این دو «تا حدی» است.'),
     h('h2', null, 'چه چیزی هنوز کم است؟'), h('p', null, 'صورت‌های مالی کدال هنوز وارد امتیاز نشده‌اند، پس «کیفیت سود» برای همه خالی است. وزن معیارها هم فرض اولیه است و باید در ', h('a', { href: '#/track' }, 'کارنامه'), ' سنجیده شود.')));
 }
 
@@ -699,7 +718,6 @@ function setTheme(name) {
   try { if (name === 'auto') { delete document.documentElement.dataset.theme; localStorage.removeItem('v4i-theme'); } else { document.documentElement.dataset.theme = name; localStorage.setItem('v4i-theme', name); } } catch { /* storage blocked */ }
 }
 function setUnit(name) { unit = name; save('v4i-unit', name); $('unit').textContent = unitName(); $('unit').setAttribute('aria-label', `واحد پول: ${unitName()}؛ تغییر`); route(true); }
-function setProfile(name) { profile = name; save('v4i-profile', name); route(true); }
 $('unit').textContent = unitName();
 $('unit').addEventListener('click', () => setUnit(unit === 'toman' ? 'rial' : 'toman'));
 $('theme').addEventListener('click', () => setTheme(getComputedStyle(document.documentElement).colorScheme.includes('dark') ? 'light' : 'dark'));

@@ -3,9 +3,9 @@
     python -m v4invest.demo_data --db data/demo.sqlite3
     python -m v4invest.static_site --db data/demo.sqlite3 --out dist
 
-Search runs in the browser over an exported index; market and dossier views are precomputed per
-investment profile. The exported data is exactly what the database holds, so only publish a
-database whose contents may be redistributed (the demo database is fictional).
+Search runs in the browser over an exported index; market and dossier views are precomputed.
+The exported data is exactly what the database holds, so only publish a database
+whose contents may be redistributed (the demo database is fictional).
 """
 import argparse
 import json
@@ -15,13 +15,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .catalog import instrument_kind, normalize, secondary_listings
-from .dossier import build, with_score
+from .dossier import build
 from .flows import flow_history
 from . import codal_facts, market_wide, track
 from .market import coverage, overview
 from .market_wide import Extras
 from .prices import MARKET_TZ, best_history
-from .scoring import PROFILES, score_all, universe
+from .scoring import score_all
 from .search import _candidates, search
 
 WEB = Path(__file__).resolve().parent.parent / 'web'
@@ -63,12 +63,10 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
         '  <meta name="referrer" content="no-referrer">', 1)
     (out / 'index.html').write_text(html, encoding='utf-8')
     (out / '.nojekyll').write_text('', encoding='utf-8')
-    _write(out / 'data' / 'meta.json', {'demo': demo, 'markets': bool(store), 'profiles': list(PROFILES), 'price_source': price_source,
+    _write(out / 'data' / 'meta.json', {'demo': demo, 'markets': bool(store), 'price_source': price_source,
                                         'coverage': coverage(db, price_source)})
     stamp = datetime.now(timezone.utc).isoformat()
-    metrics = universe(db, price_source, action_source, stamp)  # once for all profiles
-    scores = {p: score_all(db, price_source, profile=p, action_source=action_source, as_of=stamp, metrics=metrics)
-              for p in PROFILES}
+    scores = score_all(db, price_source, action_source=action_source, as_of=stamp)
     candidates = _candidates(db, None)
     records = [r for r in candidates if r['source_id'] == price_source] or candidates
     folded = secondary_listings(records)
@@ -77,15 +75,14 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
         if r['instrument_id'] in folded:
             other_symbols.setdefault(folded[r['instrument_id']], []).append(normalize(r['symbol']))
     records = [r for r in records if r['instrument_id'] not in folded]  # their main board covers them
-    markets = {p: overview(db, price_source, action_source=action_source, profile=p, scores=scores[p])
-               for p in PROFILES}
-    boards = {r['instrument_id']: r['boards'] for r in next(iter(markets.values()))['rows'] if r.get('boards')}
+    market = overview(db, price_source, action_source=action_source, scores=scores)
+    boards = {r['instrument_id']: r['boards'] for r in market['rows'] if r.get('boards')}
     extras = Extras(store) if store else None
     if store:
         _write(out / 'data' / 'markets.json', market_wide.overview(store))
         _write(out / 'data' / 'track.json', track.evaluate(store))
         _write(out / 'data' / 'codal-work.json', codal_facts.work(
-            store.parent / 'codal', market_wide.codal(store), next(iter(markets.values()))['rows'], datetime.now(MARKET_TZ).date()))
+            store.parent / 'codal', market_wide.codal(store), market['rows'], datetime.now(MARKET_TZ).date()))
         for name, content in market_wide.files(store, datetime.now(MARKET_TZ).date()).items():
             _write(out / 'data' / name, content)
     index, files = [], 0
@@ -98,22 +95,18 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
                                                          *([record['name_en']] if record.get('name_en') else [])]]
                       + other_symbols.get(record['instrument_id'], [])})
         hits = search(db, record['symbol'], limit=5, candidates=candidates)
-        first = next(iter(PROFILES))
-        base = build(db, record['symbol'], price_source=price_source, action_source=action_source, profile=first,
-                     as_of=None, scores=scores[first], hits=hits)
+        base = build(db, record['symbol'], price_source=price_source, action_source=action_source,
+                     as_of=None, scores=scores, hits=hits)
         if base.get('found'):
             base['chart'] = chart_rows(db, price_source, base['instrument_id'])
             base['flow_days'] = flow_rows(db, base['instrument_id'])
             base['boards'] = boards.get(base['instrument_id'], [])
             if extras:
                 base.update(extras.for_instrument(record['symbol'], record.get('name')))
-        for profile in PROFILES:
-            dossier = with_score(base, scores[profile].get(base['instrument_id'])) if base.get('found') else base
-            _write(out / 'data' / 'dossier' / f'{file}-{profile}.json', dossier)
-            files += 1
+        _write(out / 'data' / 'dossier' / f'{file}.json', base)
+        files += 1
     _write(out / 'data' / 'search.json', index)
-    for profile in PROFILES:
-        _write(out / 'data' / f'market-{profile}.json', markets[profile])
+    _write(out / 'data' / 'market-balanced.json', market)
     return files
 
 

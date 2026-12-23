@@ -66,7 +66,9 @@ asset value. `OPTIONAL` metrics count when present and do not lower coverage whe
 Each metric is a percentile against the other instruments of the same price source when at least 5 have it,
 otherwise a documented absolute band. A dimension is scored from the metrics it has (0.2: no longer needs
 half); its coverage lowers confidence. Liquidity and flows use the days available and say how many. Profiles weight dimensions
-(`balanced`, `value`, `momentum`). Confidence starts from coverage and is reduced for stale prices, conflicting
+(`balanced`, `value`, `momentum`). The site shows only `balanced`, plus two questions computed in the browser
+from the same dimensions: «ارزان است؟» is valuation alone, «رو به رشد است؟» is 60 % momentum and 40 % flow; 60 and above is yes, 40 and
+below is no. The visitor chooses no profile. Confidence starts from coverage and is reduced for stale prices, conflicting
 facts and unresolved or missing corporate-action adjustment.
 
 Stance: `buy_candidate` (composite ≥ 65), `hold`, `sell_candidate` (≤ 35). When the scored weight is below

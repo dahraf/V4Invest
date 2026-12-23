@@ -85,11 +85,6 @@ def _completeness(parts: list[float], scored: dict | None) -> float:
     return round((sum(parts) + float(bool(scored) and scored['stance'] != 'insufficient_data')) / (len(parts) + 1), 2)
 
 
-def with_score(dossier: dict, scored: dict | None) -> dict:
-    """The same dossier under another investment profile's score."""
-    return {**dossier, 'score': scored, 'completeness': _completeness(dossier['completeness_parts'], scored)}
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--db', type=Path, default=Path('data/research.sqlite3'))

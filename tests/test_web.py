@@ -45,14 +45,14 @@ class WebTests(unittest.TestCase):
     def test_search_and_dossier(self):
         _, _, body = self.get('/api/search?q=' + quote('بانک'))
         self.assertEqual(json.loads(body)[0]['symbol'], 'بانکا')
-        _, _, body = self.get('/api/dossier?q=' + quote('آهن‌نما') + '&profile=value')
+        _, _, body = self.get('/api/dossier?q=' + quote('آهن‌نما'))
         result = json.loads(body)
-        self.assertEqual(result['score']['profile'], 'value')
+        self.assertEqual(result['score']['profile'], 'balanced')
         self.assertGreater(len(result['chart']), 100)
         self.assertTrue(self.get('/api/meta')[2].decode().find('"demo": true') >= 0)
 
     def test_rejects_bad_input_and_is_read_only(self):
-        for path in ('/api/search?q=', '/api/search?q=' + 'x' * 81, '/api/dossier?q=a&profile=yolo', '/nope', '/../x'):
+        for path in ('/api/search?q=', '/api/search?q=' + 'x' * 81, '/nope', '/../x'):
             with self.subTest(path=path), self.assertRaises(HTTPError) as caught:
                 self.get(path)
             self.assertIn(caught.exception.code, (400, 404))
@@ -67,7 +67,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 421)
 
     def test_market_overview(self):
-        _, _, body = self.get('/api/market?profile=momentum')
+        _, _, body = self.get('/api/market')
         data = json.loads(body)
         self.assertEqual(data['summary']['instruments'], len(demo_data.COMPANIES))
         self.assertEqual([r['rank'] for r in data['rows']], list(range(1, len(data['rows']) + 1)))
@@ -79,8 +79,6 @@ class WebTests(unittest.TestCase):
         self.assertEqual(len(row['spark']), 30)
         self.assertLessEqual(len(data['gainers']), 5)
         self.assertTrue(all(s['weighting'] == 'market cap' for s in data['sectors']))
-        with self.assertRaises(HTTPError):
-            self.get('/api/market?profile=yolo')
 
 
 if __name__ == '__main__':

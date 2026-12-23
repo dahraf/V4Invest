@@ -34,7 +34,7 @@ Policy allows only same-origin scripts and styles. A demo banner is shown whenev
 ## Static site on GitHub Pages
 
 `python -m v4invest.static_site --db data/demo.sqlite3 --out dist` exports the same UI with precomputed JSON
-(market per profile, a dossier per instrument and profile, a search index); search runs in the browser with the
+(one market file, one dossier per instrument, a search index); search runs in the browser with the
 same Persian normalization, typo and keyboard-layout handling. The `Pages` workflow rebuilds the fictional demo and
 deploys it on every push to `main` that touches `v4invest/` or `web/`. Pages must be enabled once in
 **Settings → Pages → Source: GitHub Actions**. Only publish databases whose contents may be redistributed.

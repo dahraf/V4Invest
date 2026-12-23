@@ -129,7 +129,7 @@ main > .wrap > .chips.scroll { margin-bottom: 12px; }
 .print .slot { fill: none; stroke: var(--line); stroke-width: 1; } .print .fillbar { fill: var(--aqua); }
 .print.large { width: 94px; height: 48px; }
 .score { display: inline-flex; align-items: center; gap: 8px; }
-.score-n { font-weight: 700; } .score-w { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.score-n { font-weight: 700; } .score-w { white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .score.early .fillbar { fill: var(--edge); } .score.early .score-n { color: var(--muted); font-weight: 500; }
 .score.buy_candidate .score-w { color: var(--up); } .score.sell_candidate .score-w { color: var(--down); }
 .spark { width: 88px; height: 28px; } .spark polyline { fill: none; stroke: currentColor; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
@@ -168,7 +168,7 @@ td { font-size: 14px; } .num { text-align: end; }
 .cards .spark { width: 60px; } .cards .under { grid-column: 2 / -1; display: flex; justify-content: space-between; align-items: center; padding-top: 4px; }
 .mini th, .mini td { padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .mini th:first-child, .mini td:first-child { padding-inline-start: 0; } .mini td:first-child { white-space: normal; min-width: 120px; } .mini tr:last-child td { border: 0; }
-.two { display: grid; justify-items: end; line-height: 1.5; } .two small { font-size: 12px; color: var(--muted); }
+.two { display: grid; justify-items: end; line-height: 1.5; } .two small { white-space: nowrap; font-size: 12px; color: var(--muted); }
 
 /* ---- Dossier ---- */
 .panel { padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
@@ -203,7 +203,10 @@ td { font-size: 14px; } .num { text-align: end; }
 .verdict b { font-size: 16px; } .verdict p { font-size: 13.5px; line-height: 1.75; color: var(--muted); } .buy_candidate { color: var(--up); } .sell_candidate { color: var(--down); }
 .dims li { display: grid; grid-template-columns: 88px minmax(0, 1fr) 62px; align-items: center; gap: 10px; min-height: 34px; font-size: 14px; } .dims .n { font-weight: 650; } .dims li > :last-child { text-align: end; }
 .track { height: 10px; border-radius: 3px; background: var(--raised); overflow: hidden; } .track i { display: block; height: 100%; background: var(--aqua); } .none .track { background: none; border: 1px dashed var(--edge); }
-.why { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; font-size: 13.5px; } .why li { color: var(--muted); line-height: 1.75; padding-bottom: 4px; } .why li .n { color: var(--ink); font-weight: 600; }
+.why { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; font-size: 13.5px; } .why li { color: var(--muted); line-height: 1.75; padding-bottom: 4px; } .why li .n { color: var(--ink); font-weight: 600; } .why small { display: block; font-size: 12.5px; } .why small .n { font-weight: 500; color: inherit; }
+@media (max-width: 359px) { .looks { grid-template-columns: 1fr !important; } }
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 20px; } .looks > div { padding: 12px 14px; border-radius: 12px; background: var(--raised); } .looks h3 { font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.look-n { display: flex; align-items: baseline; justify-content: space-between; margin: 2px 0 6px; font-size: 20px; } .look-n .n { font-weight: 700; } .looks p:last-child { font-size: 12.5px; line-height: 1.75; color: var(--muted); } .dims-title { font-size: 14px; margin-bottom: 4px; }
 details { margin-top: 12px; border-top: 1px solid var(--line); } summary { display: flex; align-items: center; min-height: 48px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--aqua); } summary::-webkit-details-marker { display: none; }
 .notes li { font-size: 13.5px; color: var(--muted); padding-bottom: 6px; }
 .peers a { display: grid; grid-template-columns: minmax(0, 1fr) 42px 64px; gap: 12px; align-items: center; min-height: 56px; border-bottom: 1px solid var(--line); } .peers li:last-child a { border: 0; } .peers .move { text-align: end; font-size: 13.5px; } .peers a:hover b { color: var(--aqua); }
