@@ -87,7 +87,7 @@ jobs:
             # the next such change or the day's last run, to keep Actions minutes low.
             real=$(git diff --cached --name-only | grep -v -e '^brsapi/codal/' -e '^brsapi/usage.json$' || true)
             git commit -q -m "data: BrsApi $(TZ=Asia/Tehran date +%F)"
-            git push -q origin data
+            git push -q origin data || { git fetch -q origin data && git rebase -q FETCH_HEAD && git push -q origin data; }
             if [ -n "$real" ] || [ "$(TZ=Asia/Tehran date +%H%M)" -ge 1945 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
               echo 'stored=true' >> "$GITHUB_OUTPUT"
             else

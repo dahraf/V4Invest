@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover"><title>کدال | V4 Invest</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f5f9;--panel:#fff;--ink:#0b1a30;--dim:#55637a;--line:#dbe3ec;--teal:#0b7a72;--on:#fff;--warn:#8a5300}
+@media(prefers-color-scheme:dark){:root{--bg:#081426;--panel:#0f1f38;--ink:#eef4fb;--dim:#9fb0c6;--line:#223553;--teal:#2ec4b6;--on:#06231f;--warn:#f0b35a}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Vazirmatn,Tahoma,"Segoe UI",sans-serif;min-height:100vh;display:grid;align-items:center}
+main{width:100%;max-width:560px;margin:auto;padding:24px 20px}h1{font-size:24px;margin:0 0 18px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;margin-bottom:14px}
+#head{font-size:20px;font-weight:700}.warn #head{color:var(--warn)}.good #head{color:var(--teal)}
+.bar{height:10px;border-radius:5px;background:var(--line);margin:18px 0 8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal);width:0;transition:width .3s}
+p{margin:6px 0;color:var(--dim)}
+button{font:inherit;font-weight:700;width:100%;min-height:52px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--ink);margin-top:12px;cursor:pointer}
+button.main{background:var(--teal);border-color:var(--teal);color:var(--on)}button:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+label{display:block;font-weight:700}input{font:inherit;direction:ltr;width:100%;min-height:48px;border-radius:12px;border:1px solid var(--dim);background:none;color:inherit;padding:0 14px;margin-top:8px}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style></head><body><main><h1>به‌روزرسانی صورت‌های مالی</h1>
+<section id="box"><div id="head" role="status">در حال باز شدن</div><p id="text"></p><div id="meter" hidden><div class="bar"><i id="fill"></i></div><p id="count"></p></div>
+<button id="go" class="main" hidden>شروع</button><button id="send" class="main" hidden>ارسال دوباره</button><button id="all" hidden>همه را پشت سر هم بخوان</button><button id="stop" hidden>توقف</button></section>
+<form id="pair" hidden><section><label for="code">کد ارسال</label><p>فقط یک بار لازم است تا نتیجه خودش به سایت برسد.</p><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="main">ذخیرهٔ کد</button></section></form>
+</main><script>
+const $=(i)=>document.getElementById(i),left=(s)=>s>90?Math.round(s/60)+' دقیقه':Math.max(1,Math.round(s))+' ثانیه';
+const post=(p,b='')=>fetch(p,{method:'POST',headers:{'X-V4':'1'},body:b}).then((r)=>r.json()).then(show);
+const say={idle:(s)=>['آماده‌ام','VPN را خاموش کن و شروع را بزن. هر بار حداکثر حدود '+s.minutes+' دقیقه کار می‌کند.',''],
+start:()=>['در حال گرفتن فهرست کار','',''],connect:()=>['در حال وصل شدن به کدال','VPN باید خاموش باشد.',''],
+work:(s)=>['در حال خواندن '+s.now,'این صفحه را باز نگه دار.',''],
+away:(s)=>['کدال جواب نمی‌دهد','VPN را روی همین دستگاه خاموش کن. خودم هر نیم دقیقه دوباره امتحان می‌کنم.','warn'],
+busy:(s)=>['کدال گفته صبر کنیم','لازم نیست کاری بکنی. حدود '+left(s.until-Date.now()/1000)+' دیگر ادامه می‌دهم.','warn'],
+sending:()=>['در حال ارسال به سایت','',''],
+failed:(s)=>['کار ناتمام ماند','دوباره شروع را بزن. ('+s.reason+')','warn'],
+done:(s)=>{if(s.unsent&&!s.code)return['خوانده شد، ولی هنوز ارسال نشده','کد ارسال را پایین وارد کن.','warn'];
+if(s.unsent)return['ارسال نشد','نتیجه روی همین دستگاه مانده است. اینترنت را بررسی کن و ارسال دوباره را بزن. اگر نشد، فقط برای ارسال VPN را روشن کن.','warn'];
+const rest=s.left?s.left+' شرکت مانده است.':'';
+if(s.reason==='busy')return['کدال فعلاً دیگر جواب نمی‌دهد',(s.sent?'آنچه خوانده شد ارسال شد. ':'')+rest+' حدود یک ساعت دیگر دوباره شروع کن.','warn'];
+if(!s.total)return['همه چیز به‌روز است','صورت مالی تازه‌ای برای خواندن نیست.','good'];
+return[s.left?'این بار تمام شد':'همه خوانده شد',(s.sent?'نتیجه ارسال شد و سایت تا چند دقیقهٔ دیگر به‌روز می‌شود. ':'')+rest,'good']}};
+function show(s){const idle=['idle','done','failed'].includes(s.phase),[a,b,c]=say[s.phase](s);$('box').className=c;$('head').textContent=a;$('text').textContent=b;
+$('meter').hidden=!s.total;$('fill').style.width=(100*s.done/Math.max(1,s.total))+'%';$('count').textContent=s.done+' از '+s.total+' شرکت خوانده شد';
+const resend=s.phase==='done'&&s.unsent>0&&s.code;$('send').hidden=!resend;$('go').hidden=!idle;$('go').className=resend?'':'main';$('go').textContent=s.phase==='idle'?'شروع':s.left?'ادامه بده':'دوباره بررسی کن';
+$('all').hidden=!idle||s.phase==='done'&&!s.left;$('stop').hidden=idle||s.phase==='sending';$('pair').hidden=s.code}
+$('go').onclick=()=>post('/start');$('all').onclick=()=>post('/start','all');$('stop').onclick=()=>post('/stop');$('send').onclick=()=>post('/send');
+$('pair').onsubmit=(e)=>{e.preventDefault();post('/code',$('code').value.trim())};
+async function tick(){try{show(await(await fetch('/state')).json())}catch{$('box').className='warn';$('head').textContent='برنامه بسته شده است';$('text').textContent='دوباره بازش کن؛ از همان‌جا ادامه می‌دهد.'}setTimeout(tick,1200)}tick();
+</script></body></html>

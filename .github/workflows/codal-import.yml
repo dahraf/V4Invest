@@ -1,0 +1,63 @@
+name: Import Codal statements
+
+# Started by ops/cloudflare/collect-trigger.js after the owner's device sends collected letters. Checks them, adds the
+# figures to the data branch and rebuilds the site.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Upload id'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codal-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      stored: ${{ steps.save.outputs.stored }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Fetch the upload
+        env:
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          [[ "$UPLOAD" =~ ^[0-9a-f]{32}$ ]] || { echo 'bad id'; exit 1; }
+          curl -sf -m 60 --max-filesize 20000000 -o upload.zip "https://invest-sync.v4hub.store/codal/file/$UPLOAD"
+      - name: Check it and add its figures
+        run: |
+          git fetch -q --depth=1 origin data
+          git worktree add -B data store FETCH_HEAD
+          python -m v4invest.codal_facts import --zip upload.zip --store store/codal
+      - id: save
+        name: Commit
+        working-directory: store
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A codal
+          git diff --cached --quiet && { echo 'stored=false' >> "$GITHUB_OUTPUT"; exit 0; }
+          git commit -q -m "data: Codal statements $(TZ=Asia/Tehran date +%F)"
+          # the market collection writes other files of the same branch
+          git push -q origin data || { git fetch -q origin data && git rebase -q FETCH_HEAD && git push -q origin data; }
+          echo 'stored=true' >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: import
+    if: needs.import.outputs.stored == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

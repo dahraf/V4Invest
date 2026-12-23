@@ -1,0 +1,21 @@
+// The Android shell of tools/codal/collector.py: Chaquopy (MIT) runs the same Python, a WebView shows its page.
+// build_kit.py copies the Python files into src/main/python.
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+android {
+    namespace 'ir.v4.codal'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'ir.v4.codal'
+        minSdk 24
+        targetSdk 34
+        versionCode 2
+        versionName '2'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    buildTypes { release { signingConfig signingConfigs.debug } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+chaquopy { defaultConfig { version '3.13' } }

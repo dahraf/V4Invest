@@ -1,0 +1,119 @@
+name: Codal kit
+
+# Builds the collector for Windows, macOS and Android and starts each once. The files carry no upload code:
+# this repository is public. The Android file is signed with a throwaway key.
+on:
+  pull_request:
+    paths: ['tools/codal/**', 'v4invest/codal_page.py', '.github/workflows/codal-kit.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codal-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          curl -sf -o market.json https://dahraf.github.io/V4Invest/data/market-balanced.json
+          python tools/codal/build_kit.py --market market.json --out build
+      - working-directory: build/android
+        run: |
+          gradle wrapper --gradle-version 8.11.1 -q 2>/dev/null || true
+          ./gradlew -q :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../v4invest-codal-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codal-kit
+          path: build/v4invest-codal-*
+          retention-days: 7
+
+  desktop:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, system: windows, start: 'cmd /c start.bat' }
+          - { os: macos-latest, system: mac, start: 'sh start.command' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: codal-kit
+      - name: Unpack and run with a stand-in for Codal
+        shell: bash
+        run: |
+          python3 -m zipfile -e v4invest-codal-${{ matrix.system }}.zip .
+          cd v4invest-codal
+          cat > stub.py <<'P'
+          import http.server, shlex, subprocess, sys, threading
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'{"Letters":[]}')
+              def log_message(self, *a): pass
+          s = http.server.ThreadingHTTPServer(('127.0.0.1', 8791), H)
+          threading.Thread(target=s.serve_forever, daemon=True).start()
+          subprocess.run(shlex.split(sys.argv[1]) + ['--plain', '--gap', '0', '--search', 'http://127.0.0.1:8791/q'], stdin=subprocess.DEVNULL, timeout=120)
+          P
+          PY=python3; [ -f python/python.exe ] && PY=python/python.exe
+          $PY -X utf8 stub.py '${{ matrix.start }}'
+          test -f codal-data.zip
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: codal-kit
+      - name: Open the app on an emulator
+        run: |
+          # plain Android: on the Google image, Play services restart themselves on first boot and take the app down
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
+          SDK=$ANDROID_HOME; PATH=$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/emulator:$PATH
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager 'system-images;android-34;default;x86_64' emulator platform-tools > /dev/null
+          echo no | avdmanager create avd -n t -k 'system-images;android-34;default;x86_64' -d pixel_6 > /dev/null
+          emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.txt 2>&1 &
+          timeout 90 adb wait-for-device || { tail -20 emulator.txt; exit 1; }
+          for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          date; timeout 120 adb install v4invest-codal-android.apk
+          adb shell am start -W -n ir.v4.codal/.MainActivity
+          sleep 25; adb exec-out screencap -p > phone-1.png
+          adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb shell cat /sdcard/u.xml > ui.xml
+          grep -o 'text="شروع"[^>]*' ui.xml | head -1
+          read -r x1 y1 x2 y2 < <(grep -o 'text="شروع"[^>]*' ui.xml | head -1 | grep -o 'bounds="[^"]*"' | tr -c '0-9\n' ' ')
+          adb shell input tap $(((x1+x2)/2)) $(((y1+y2)/2)); sleep 4
+          adb exec-out screencap -p > phone-3.png; sleep 25
+          adb exec-out screencap -p > phone-2.png
+          adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb shell cat /sdcard/u.xml | grep -o 'text="[^"]\+"'
+          adb shell dumpsys activity exit-info ir.v4.codal | grep -E 'reason|description' || true
+          adb logcat -d -b crash | tail -40
+          adb shell pidof ir.v4.codal  # still running after the press
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone
+          path: |
+            *.png
+            ui.xml
+            emulator.txt
+          retention-days: 3
