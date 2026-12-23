@@ -44,6 +44,7 @@ jobs:
   desktop:
     needs: build
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, system: windows, start: 'cmd /c start.bat' }
@@ -57,7 +58,8 @@ jobs:
       - name: Unpack and run with a stand-in for Codal
         shell: bash
         run: |
-          unzip -q v4invest-codal-${{ matrix.system }}.zip && cd v4invest-codal
+          python3 -m zipfile -e v4invest-codal-${{ matrix.system }}.zip .
+          cd v4invest-codal
           cat > stub.py <<'P'
           import http.server, shlex, subprocess, sys, threading
           class H(http.server.BaseHTTPRequestHandler):
@@ -88,10 +90,10 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager 'system-images;android-34;google_apis;x86_64' emulator platform-tools > /dev/null
           echo no | avdmanager create avd -n t -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 > /dev/null
-          emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /dev/null 2>&1 &
-          adb wait-for-device
+          emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.txt 2>&1 &
+          timeout 90 adb wait-for-device || { tail -20 emulator.txt; exit 1; }
           for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
-          adb install v4invest-codal-android.apk
+          date; timeout 120 adb install v4invest-codal-android.apk
           adb shell am start -W -n ir.v4.codal/.MainActivity
           sleep 25; adb exec-out screencap -p > phone-1.png
           adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb shell cat /sdcard/u.xml > ui.xml
@@ -104,5 +106,8 @@ jobs:
         if: always()
         with:
           name: phone
-          path: '*.png'
+          path: |
+            *.png
+            ui.xml
+            emulator.txt
           retention-days: 3

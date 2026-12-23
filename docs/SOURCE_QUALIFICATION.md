@@ -19,14 +19,22 @@ Status: documentation review only; no live adapter execution, package installati
 
 Evidence: upstream public documentation, not an independent code or supply-chain audit. The yfinance-ir README documents offline tests and a separate live suite requiring Iranian network access. The iran-bourse-mcp [source guide](https://github.com/msmahdinejad/iran-bourse-mcp/blob/main/docs/DATA_SOURCES.md) distinguishes instrument IDs and data surfaces. Some tools use the same upstream endpoints; agreement across wrappers is not independent confirmation of underlying data. A [news report](https://www.tasnimnews.ir/fa/news/1404/10/06/3481080) describes a newer TSETMC REST service; obtain official access conditions directly before choosing between licensed service and community endpoint wrappers. No inference of API or redistribution permission from public accessibility or code license.
 
-## Codal statements from the owner's computer (2026-12-23)
+## Codal statements from the owner's devices (2026-12-23)
 
-Codal answers only Iranian addresses, so Farhad chose to collect on a computer in Iran (`tools/codal/`), not on a paid
-server. The kit reads public letters one at a time, about 4 seconds apart, about 4 requests per company, and waits 15
-minutes or more when Codal shows its security code; it never answers it. The owner sends back `codal-data.zip`, and
-`python -m v4invest.codal_facts import` keeps only the figures and a link to each letter. Parser adapted from
-iran-bourse-mcp (MIT, `tools/codal/NOTICE.txt`). Codal's own terms page could not be read from here, so the registry entry
-stays unreviewed.
+Codal answers only Iranian addresses, so Farhad chose to collect on their own devices in Iran (`tools/codal/`: Windows,
+macOS, Android), not on a paid server. The collector reads public letters one at a time, 2 seconds apart, and stops after
+about 8 minutes; the next run continues with the largest companies still missing. It is not made faster on purpose: the
+upstream projects document that bursts bring a security code and a block of up to an hour. It waits when that happens and
+never answers the code.
+
+A run asks the Worker (`ops/cloudflare/collect-trigger.js`) for the list of due letters, `data/codal-work.json` of the site,
+and sends its zip there with the owner's upload code. The Worker keeps the zip for two days and starts
+`codal-import.yml`, which keeps only the figures and a link to each letter (`v4invest.codal_facts`), commits them to the
+`data` branch and publishes the site. The code is only in the owner's own copies: never in this repository or in CI files.
+Without the Worker, `python -m v4invest.codal_facts import` takes a `codal-data.zip` by hand.
+
+Parser adapted from iran-bourse-mcp (MIT, `tools/codal/NOTICE.txt`). Codal's own terms page could not be read from here, so
+the registry entry stays unreviewed.
 
 ## Qualification matrix
 
