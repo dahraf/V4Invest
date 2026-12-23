@@ -141,10 +141,24 @@ def recorded_day(observed_at: str) -> date | None:
     return day
 
 
-def fingerprint(payload) -> str:
-    """What changes when the market trades: per symbol trade count, volume and closing price."""
-    rows = sorted((str(r.get('l18')), str(r.get('tno')), str(r.get('tvol')), str(r.get('pc'))) for r in _rows(payload))
-    return json.dumps(rows, ensure_ascii=False)
+def repeats(earlier, payload) -> bool:
+    """True when a snapshot shows the earlier day's trading again (a closed market). The feed keeps
+    the last session's numbers but may add or reset some symbols overnight, so an exact comparison
+    is not enough: on real trading days under 3% of traded symbols match, on a closed day over 90%."""
+    before = {str(r.get('l18')): (str(r.get('tno')), str(r.get('tvol')), str(r.get('pc'))) for r in _rows(earlier)}
+    traded = [r for r in _rows(payload) if (_num(r.get('tno')) or 0) > 0]
+    same = sum(1 for r in traded if before.get(str(r.get('l18'))) == (str(r.get('tno')), str(r.get('tvol')), str(r.get('pc'))))
+    return not traded or same * 2 > len(traded)
+
+
+def stored_days(store: Path) -> list[tuple[Path, dict]]:
+    """Stored trading days, oldest first, without days that only repeat the one before."""
+    out: list[tuple[Path, dict]] = []
+    for path in sorted(store.glob('*.json.gz')):
+        day = _read(path)
+        if not out or not repeats(out[-1][1]['payload'], day['payload']):
+            out.append((path, day))
+    return out
 
 
 def normalize(payload, observed_at: str, day: date | None = None) -> dict:
@@ -269,7 +283,7 @@ def trading_day_of(store: Path, payload, observed_at: str) -> date | None:
     if market_day != local.date() and sum(1 for r in _rows(payload) if (_num(r.get('tno')) or 0) > 0) < MIN_TRADED:
         return None  # a later-day snapshot already reset for the next session
     earlier = sorted(p for p in store.glob('*.json.gz') if p.name < f'{market_day.isoformat()}.json.gz')
-    if earlier and fingerprint(_read(earlier[-1])['payload']) == fingerprint(payload):
+    if earlier and repeats(_read(earlier[-1])['payload'], payload):
         return None  # same numbers as the last stored day: no trading today (holiday)
     return market_day
 
@@ -293,8 +307,7 @@ def write_day(store: Path, payload, observed_at: str) -> Path | None:
 
 def build(store: Path, db: sqlite3.Connection) -> dict:
     totals = {'days': 0, 'prices': 0}
-    for path in sorted(store.glob('*.json.gz')):
-        day = _read(path)
+    for _, day in stored_days(store):
         assigned = date.fromisoformat(day['trade_date']) if day.get('trade_date') else None
         counts = load(db, day['payload'], day['observed_at'], assigned)
         totals['days'] += 1

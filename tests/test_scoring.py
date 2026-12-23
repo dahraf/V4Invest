@@ -85,7 +85,7 @@ class ScoringTests(unittest.TestCase):
     def test_insufficient_data_gives_no_stance(self):
         thin = score(self.db, 'px', 'thin', as_of=AS_OF)
         self.assertEqual(thin['stance'], 'insufficient_data')
-        self.assertIsNone(thin['dimensions']['momentum']['score'])
+        self.assertEqual(thin['dimensions']['momentum']['coverage'], 0)  # only the 5-day stand-in
 
     def test_point_in_time_hides_unpublished_facts(self):
         import_prices(self.db, 'px', URL, OBS, series('late', 0.001, 0.01, 1e10))
@@ -101,7 +101,7 @@ class ScoringTests(unittest.TestCase):
         score(self.db, 'px', 'up', as_of=AS_OF, record=True)
         score(self.db, 'px', 'up', as_of=AS_OF, record=True)
         self.assertEqual(self.db.execute('SELECT COUNT(*), MIN(model_version) FROM score_runs').fetchone(),
-                         (1, 'v4score-0.2'))
+                         (1, 'v4score-0.3'))
 
     def test_profiles_and_unknown_instrument(self):
         for profile in ('value', 'momentum'):

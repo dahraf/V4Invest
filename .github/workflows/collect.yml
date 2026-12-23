@@ -66,6 +66,12 @@ jobs:
         env:
           BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
         run: python -m v4invest.brsapi_market collect --store store/brsapi
+      - name: Freeze the day's scores for the track record (once per trading day)
+        run: |
+          newest=$(basename "$(ls store/brsapi/*.json.gz | tail -n 1)")
+          if [ -f "store/brsapi/scores/$newest" ]; then echo "$newest already recorded"; exit 0; fi
+          python -m v4invest.brsapi build --store store/brsapi --db data/live.sqlite3
+          python -m v4invest.track record --store store/brsapi --db data/live.sqlite3
       - id: save
         name: Commit the new day
         working-directory: store

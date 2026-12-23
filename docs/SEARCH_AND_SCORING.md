@@ -38,16 +38,22 @@ ends drift against Gregorian dates).
 `flows.py`: daily individual/institutional buy/sell volume, value and count; volumes must balance. Summary:
 individual net inflow and buyer power (average individual buy ticket ÷ average sell ticket).
 
-## V4Score — `v4invest/scoring.py` (`v4score-0.2`)
+## V4Score — `v4invest/scoring.py` (`v4score-0.3`)
 
 | Dimension | Metrics |
 |---|---|
-| momentum | 20/60/120-day return, price vs SMA50, SMA50 vs SMA200 |
+| momentum | 20/60/120-day return, price vs SMA50, SMA50 vs SMA200, place in the 52-week range; the 5-day return only when nothing longer exists (adds no coverage) |
 | risk (lower is better) | 60-day annualized volatility, 240-day max drawdown |
-| liquidity | median daily traded value, 60 days |
-| valuation | earnings yield (E/P), book-to-price, dividend yield |
+| liquidity | median daily traded value, 60 days; free float |
+| valuation | earnings yield (E/P) and P/S within the sector, book-to-price, dividend yield |
 | quality | ROE, net margin, operating cash flow ÷ net income |
 | flow | buyer power, individual net inflow ÷ traded value (20 days) |
+
+**Only shares are rated.** Funds, bonds, certificates and rights get the stance `not_rated` and no composite:
+the same yardstick would mislead. Peers are main-board shares. Earnings yield and price-to-sales are ranked inside
+the sector when at least 8 of its shares have them, otherwise against the market. Investment and multi-industry
+holding companies get no valuation from P/E or P/S, because their earnings follow portfolio gains; they need a net
+asset value. `OPTIONAL` metrics count when present and do not lower coverage when absent.
 
 Each metric is a percentile against the other instruments of the same price source when at least 5 have it,
 otherwise a documented absolute band. A dimension is scored from the metrics it has (0.2: no longer needs
@@ -57,10 +63,17 @@ facts and unresolved or missing corporate-action adjustment.
 
 Stance: `buy_candidate` (composite ≥ 65), `hold`, `sell_candidate` (≤ 35). When the scored weight is below
 0.6 or confidence below 50 but at least 0.3 and 15, the stance is given with `preliminary: true` (shown as
-«اولیه») with wider bands (buy ≥ 70, sell ≤ 30), typically from the first daily snapshots: valuation, liquidity and flows without price history.
+«اولیه») and is always `hold`: thin data never yields a buy or sell candidate. This is typical for shares with only daily snapshots, before their price history arrives.
 Below that it is `insufficient_data`. A buy is capped at hold for very low liquidity or
 trailing losses. Results list strengths, weaknesses and reasons. `record=True` stores the run with its model
 version and `as_of` in `score_runs`, so outcomes can later be evaluated point-in-time against a benchmark.
+
+## Track record — `v4invest/track.py`
+
+`record` freezes the balanced scores of each trading day in `brsapi/scores/<date>.json.gz` on the data branch and
+never rewrites a day. `evaluate` compares each group (buy, hold, sell candidates, top and bottom fifth of complete
+scores) with the equal-weighted average of all scored shares after 5, 20 and 60 stored sessions. Shares that stop
+trading stay in at their last price. The site's «کارنامه» page shows the result, or says it is too early.
 
 **Not validated.** Thresholds and weights are starting assumptions. Before any claim of usefulness, run the
 recorded scores against later total returns versus a predeclared benchmark (TEDPIX total return) on

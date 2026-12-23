@@ -8,10 +8,12 @@ The daily all-symbols snapshot (brsapi.py) only gives today. This module adds, p
   52-week range and monthly average volume (Symbol.php);
 - `holders`: shareholders over 1% (Shareholder.php).
 
-Each run spends a request budget, most traded instruments first: an instrument whose adjusted
-history looks stale (yesterday's price in today's snapshot differs from our last close, i.e. a
-capital increase or dividend) is refreshed first, then instruments with no history, then profiles
-older than 30 days and histories older than 120 days. A run stops at the first failed request, so a
+Each run spends a request budget on what the scores need: shares first (main board, largest market
+value first), then funds that are not fixed-income. Secondary boards, rights, bonds, certificates
+and fixed-income funds never use the quota. Instruments with no history or profile come first, then
+adjusted histories fetched before a capital increase or dividend, then profiles older than 30 days
+and histories older than 120 days. (A stale history is not urgent: prices.best_history rescales it
+with the exchange's own previous close.) A run stops at the first failed request, so a
 quota or outage never turns into a burst of bad requests (which BrsApi penalizes).
 
 Files, one per instrument code on the data branch: brsapi/history/<code>.json.gz and
@@ -32,10 +34,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from .brsapi import SOURCE_ID, _count, _num, _price, _read, _rows, _text, instrument_id, trade_date
-from .catalog import import_catalog
+from .brsapi import SOURCE_ID, _count, _num, _price, _read, _rows, _text, instrument_id, stored_days, trade_date
+from .catalog import fund_kind, import_catalog, instrument_kind, secondary_listings
 from .flows import import_flows
-from .prices import MARKET_TZ, import_prices
+from .prices import MARKET_TZ, action_factor, import_prices
 from .quotes import import_holders, import_quotes, initialize_holders
 from .sources import MAX_BYTES, NoRedirect, require_admitted
 
@@ -59,7 +61,6 @@ HISTORY_MAX_AGE = timedelta(days=120)
 DAILY_LIMIT = int(os.environ.get('BRSAPI_DAILY_LIMIT') or 18)
 LEDGER = 'usage.json'
 SPACING_SECONDS = 1.2  # BrsApi: at least 300 ms between requests, 300 requests per 5 minutes
-ACTION_TOLERANCE = Decimal('0.002')
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -83,16 +84,37 @@ def _age(store: Path, group: str, code: str, now: datetime) -> timedelta | None:
 # --- planning -------------------------------------------------------------------------------
 
 def stale_adjustment(previous: list[dict], latest: list[dict]) -> set[str]:
-    """Codes whose reported yesterday price differs from the previous stored close: the exchange
-    adjusted the price (capital increase, dividend, split), so stored adjusted history is stale."""
+    """Codes whose reported yesterday price is below the previous stored close: the exchange
+    adjusted the price (capital increase, dividend, split), so stored adjusted history is stale.
+    Only meaningful when `previous` is the trading day right before `latest`."""
     closes = {_code(r): _num(r.get('pc')) for r in previous}
     stale = set()
     for row in latest:
         code, yesterday = _code(row), _num(row.get('py'))
         before = closes.get(code)
-        if code and yesterday and before and abs(yesterday / before - 1) > ACTION_TOLERANCE:
+        if code and yesterday and before and action_factor(yesterday, before):
             stale.add(code)
-    return stale
+    # When most prices moved, a session between the two days is missing: that says nothing.
+    return set() if len(latest) >= 20 and len(stale) > len(latest) / 4 else stale
+
+
+def candidates(latest: list[dict]) -> list[dict]:
+    """The instruments worth the daily quota, in order: shares by market value, then funds whose
+    price moves (not fixed-income) by traded value; main boards only."""
+    rows = [r for r in latest if _code(r) and _text(r.get('l18'))]
+    folded = secondary_listings([{'instrument_id': _code(r), 'symbol': _text(r['l18']), 'isin': _text(r.get('isin'))}
+                                 for r in rows])
+    ranked = []
+    for row in rows:
+        kind = instrument_kind(_text(row.get('isin'))) or 'stock'
+        if _code(row) in folded:
+            continue
+        if kind == 'stock':
+            ranked.append((0, -(_num(row.get('mv')) or 0), -(_num(row.get('tval')) or 0), row))
+        elif kind == 'fund' and fund_kind(_text(row.get('l30'))) != 'fixed_income':
+            ranked.append((1, -(_num(row.get('tval')) or 0), 0, row))
+    ranked.sort(key=lambda item: item[:3])
+    return [item[3] for item in ranked]
 
 
 def _ledger(store: Path, now: datetime) -> dict:
@@ -118,28 +140,29 @@ def remaining(store: Path, now: datetime, limit: int | None = None) -> dict:
 def plan(store: Path, budget: int, now: datetime, left: dict | None = None) -> list[tuple[str, str, str]]:
     """(code, symbol, group) tasks in priority order, within the request budget and what each
     service has left of its daily limit."""
-    days = sorted(store.glob('*.json.gz'))
+    days = stored_days(store)
     if not days:
         return []
-    latest = _rows(_read(days[-1])['payload'])
-    previous = _rows(_read(days[-2])['payload']) if len(days) > 1 else []
-    stale = stale_adjustment(previous, latest)
-    ranked = sorted((r for r in latest if _code(r) and _text(r.get('l18'))),
-                    key=lambda r: -(_num(r.get('tval')) or 0))
-    tiers: list[list[tuple[str, str, str]]] = [[], [], [], []]
-    for row in ranked:
+    latest = _rows(days[-1][1]['payload'])
+    stale_since: dict[str, datetime] = {}  # code -> when we last saw its price adjusted
+    for (_, before), (_, after) in zip(days, days[1:]):
+        for code in stale_adjustment(_rows(before['payload']), _rows(after['payload'])):
+            stale_since[code] = datetime.fromisoformat(after['observed_at'])
+    tiers: list[list[tuple[str, str, str]]] = [[], [], [], [], []]
+    for row in candidates(latest):
         code, symbol = _code(row), _text(row.get('l18'))
+        first = 0 if (instrument_kind(_text(row.get('isin'))) or 'stock') == 'stock' else 2
         history_age, info_age = _age(store, 'history', code, now), _age(store, 'info', code, now)
-        if code in stale and history_age is not None:
-            tiers[0].append((code, symbol, 'history'))
         if history_age is None:
+            tiers[first].append((code, symbol, 'history'))
+        elif code in stale_since and now - history_age < stale_since[code]:
             tiers[1].append((code, symbol, 'history'))
+        elif history_age > HISTORY_MAX_AGE:
+            tiers[4].append((code, symbol, 'history'))
         if info_age is None:
-            tiers[1].append((code, symbol, 'info'))
+            tiers[first].append((code, symbol, 'info'))
         elif info_age > INFO_MAX_AGE:
-            tiers[2].append((code, symbol, 'info'))
-        if history_age is not None and history_age > HISTORY_MAX_AGE and code not in stale:
-            tiers[3].append((code, symbol, 'history'))
+            tiers[3].append((code, symbol, 'info'))
     left = dict(remaining(store, now) if left is None else left)
     tasks, cost = [], 0
     for task in (t for tier in tiers for t in tier):

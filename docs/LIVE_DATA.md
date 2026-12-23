@@ -27,7 +27,10 @@ levels. No trade date, history, rial values for client-type flows, corporate act
 
 The trade date is assigned at collection: the Tehran market day if the snapshot was taken Saturday
 to Wednesday after 12:45 Tehran (trading runs 09:00 to 12:30; earlier snapshots are intraday and are
-never stored) and differs from the last stored day (an unchanged snapshot means a holiday). Symbols
+never stored) and differs from the last stored day. On a closed day the feed repeats the last session, sometimes with a few symbols
+revised, so a snapshot counts as a repeat when more than half of its traded symbols show the same trades, volume and
+close (`brsapi.repeats`; on 2026-12-22 and 23, both closed, over 90% matched). Repeated days already stored are skipped
+when the database is built (`brsapi.stored_days`). Symbols
 with no trade that day get no price row. The order-book levels are dropped before storing.
 
 ## Pipeline
@@ -61,7 +64,7 @@ the score notes it.
 
 ## Per-symbol history and profile (`v4invest/brsapi_history.py`)
 
-After the daily snapshot, the collection calls four more BrsApi services, most traded instruments
+After the daily snapshot, the collection calls four more BrsApi services, shares
 first. The free plan allows **20 requests a day per service** (panel, 2026-12-12; AllSymbols and
 Index allow 100). The run keeps a ledger, `brsapi/usage.json` on the data branch, of requests spent
 per service on the current Tehran date and stops each service at `BRSAPI_DAILY_LIMIT` (default 18,
@@ -75,14 +78,20 @@ leaving room for manual checks). A failed request still counts. The workflow inp
 | `Symbol.php` | EPS, P/E, group P/E, P/S, board, sub-industry, English name, 52-week range, monthly average volume | `brsapi/info/<code>.json.gz` | catalog and quotes under `brsapi_symbol`, merged by ISIN |
 | `Shareholder.php` | holders over 1% | same file | `major_holders` |
 
-Priority: an instrument whose reported yesterday price differs from our previous close (a capital
-increase or dividend made the stored adjusted history stale), then instruments without history,
-then profiles older than 30 days, then histories older than 120 days. Requests are 1.2 s apart and a
+Priority (2026-12-23): main-board shares without history, by market value; then histories fetched before a
+capital increase or dividend (the reported yesterday price is over 1% below our previous close); then funds
+other than fixed income, by traded value; then profiles older than 30 days and histories older than 120 days.
+If over a quarter of the symbols look stale at once, a day is missing and none is refreshed. Rights, bonds,
+certificates, secondary boards and fixed-income funds get no history. Requests are 1.2 s apart and a
 run stops at the first failure. All four services answered on the free key (2026-12-12); BrsApi's
 Codal service (also 20 a day) is used by `brsapi_market.py` below.
 
 Scoring and the site use `prices.best_history`: adjusted history, continued by the unadjusted
-daily snapshots after its last day; the score notes how many tail days are unadjusted.
+daily snapshots after its last day. When a later day's reported yesterday price shows a corporate action, earlier
+prices are rescaled by it, so the series stays continuous.
+
+BrsApi's documentation (read 2026-12-12) lists no financial-statement service; its Codal service returns only
+announcements. The quality dimension stays empty until another authorized source of statements exists.
 
 ## Market-wide services and Codal (`v4invest/brsapi_market.py`)
 

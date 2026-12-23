@@ -64,7 +64,7 @@ class HistoryTest(unittest.TestCase):
         self.store = Path(self.tmp.name)
         brsapi.write_day(self.store, [snap('111', 'الف', 1120, 1118, 9), snap('222', 'ب', 2000, 2000, 50)],
                          '2026-12-08T10:00:00+00:00')
-        brsapi.write_day(self.store, [snap('111', 'الف', 1130, 1120, 9), snap('222', 'ب', 1000, 1990, 50)],
+        brsapi.write_day(self.store, [snap('111', 'الف', 1130, 1120, 9), snap('222', 'ب', 1000, 1800, 50)],
                          NOW.isoformat())
 
     def tearDown(self):
