@@ -175,6 +175,8 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
     dps = latest_fact(db, fid, 'dps', as_of=as_of)
     facts_used = [f for f in (eps, net, revenue, ocf, equity, shares, dps) if f]
     quote = latest_quote(db, instrument_id, as_of=as_of)
+    # today's share count, so a capital increase after the statement does not inflate per-share figures
+    count = float(quote['shares']) if quote and quote.get('shares') else float(Decimal(shares['value'])) if shares else None
     if price and quote:
         low, high = quote.get('low_1y'), quote.get('high_1y')
         if low and high and float(high) > float(low):
@@ -184,15 +186,17 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
         if quote.get('price_to_sales') is not None and float(quote['price_to_sales']) > 0:
             m['price_to_sales'] = float(quote['price_to_sales'])
     if price:
-        if eps:
+        if net and quote and quote.get('shares'):
+            m['earnings_yield'] = float(Decimal(net['value'])) / count / price
+        elif eps:
             m['earnings_yield'] = float(Decimal(eps['value'])) / price
-        elif net and shares:
-            m['earnings_yield'] = float(Decimal(net['value']) / Decimal(shares['value'])) / price
+        elif net and count:
+            m['earnings_yield'] = float(Decimal(net['value'])) / count / price
         elif quote and quote.get('reported_eps') is not None:
             m['earnings_yield'] = float(Decimal(quote['reported_eps'])) / price
             notes.append(f"earnings yield from exchange-reported EPS ({quote['source_id']}), not audited statements")
-        if equity and shares:
-            m['book_to_price'] = float(Decimal(equity['value']) / Decimal(shares['value'])) / price
+        if equity and count:
+            m['book_to_price'] = float(Decimal(equity['value'])) / count / price
         if dps and dps['period_months'] == 12:
             m['dividend_yield'] = float(Decimal(dps['value'])) / price
     if net and equity and Decimal(equity['value']) > 0:

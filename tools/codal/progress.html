@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>جمع‌آوری کدال | V4 Invest</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f5f9;--panel:#fff;--ink:#0b1a30;--dim:#55637a;--line:#dbe3ec;--teal:#0b7a72;--warn:#8a5300}
+@media(prefers-color-scheme:dark){:root{--bg:#081426;--panel:#0f1f38;--ink:#eef4fb;--dim:#9fb0c6;--line:#223553;--teal:#2ec4b6;--warn:#f0b35a}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Vazirmatn,Tahoma,"Segoe UI",sans-serif}
+main{max-width:620px;margin:8vh auto;padding:0 20px}h1{font-size:26px;margin:0 0 20px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}
+#head{font-size:20px;font-weight:700}.away #head,.busy #head{color:var(--warn)}.done #head{color:var(--teal)}
+.bar{height:10px;border-radius:5px;background:var(--line);margin:18px 0 8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal);width:0}
+p{margin:6px 0;color:var(--dim)}code{direction:ltr;unicode-bidi:isolate;color:var(--ink);overflow-wrap:anywhere}
+</style></head><body><main><h1>صورت‌های مالی از کدال</h1>
+<section id="box"><div id="head" role="status">در حال شروع</div><p id="text"></p><div class="bar"><i id="fill"></i></div><p id="count"></p></section>
+<p>این صفحه را می‌توانی ببندی، ولی پنجرهٔ سیاه برنامه باید باز بماند. هر وقت خواستی ببندش و دوباره اجرا کن، از همان‌جا ادامه می‌دهد.</p></main>
+<script>
+const $=(i)=>document.getElementById(i),left=(s)=>s>90?Math.round(s/60)+' دقیقه':Math.max(0,Math.round(s))+' ثانیه';
+const say={start:()=>['در حال وصل شدن به کدال','VPN باید خاموش باشد.'],work:(s)=>['در حال خواندن '+s.now,'کدال جواب می‌دهد. برنامه عمداً آرام کار می‌کند تا به کدال فشار نیاید.'],
+away:(s)=>['کدال جواب نمی‌دهد','VPN را روی همین کامپیوتر خاموش کن. برنامه خودش هر نیم دقیقه دوباره امتحان می‌کند.'+(s.reason?' ('+s.reason+')':'')],
+busy:(s)=>['کدال گفته کمی صبر کنیم','لازم نیست کاری بکنی. حدود '+left(s.until-Date.now()/1000)+' دیگر ادامه می‌دهد.'],
+done:()=>['تمام شد','فایل codal-data.zip را از پوشهٔ زیر بردار و در گفت‌وگو برایم بفرست.']};
+async function tick(){try{const s=await(await fetch('/state')).json(),[a,b]=say[s.phase](s);$('box').className=s.phase;$('head').textContent=a;$('text').textContent=b;
+$('fill').style.width=(100*s.done/Math.max(1,s.total))+'%';$('count').textContent=s.done+' از '+s.total+' شرکت خوانده شد، '+s.found+' شرکت صورت مالی داشت.';
+if(s.phase==='done'&&!$('dir')){const c=document.createElement('code');c.id='dir';c.textContent=s.folder;$('text').after(c)}
+}catch{$('head').textContent='برنامه بسته شده است';$('text').textContent='برای ادامه دوباره اجرایش کن.'}setTimeout(tick,1500)}tick();
+</script></body></html>

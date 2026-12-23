@@ -19,6 +19,15 @@ Status: documentation review only; no live adapter execution, package installati
 
 Evidence: upstream public documentation, not an independent code or supply-chain audit. The yfinance-ir README documents offline tests and a separate live suite requiring Iranian network access. The iran-bourse-mcp [source guide](https://github.com/msmahdinejad/iran-bourse-mcp/blob/main/docs/DATA_SOURCES.md) distinguishes instrument IDs and data surfaces. Some tools use the same upstream endpoints; agreement across wrappers is not independent confirmation of underlying data. A [news report](https://www.tasnimnews.ir/fa/news/1404/10/06/3481080) describes a newer TSETMC REST service; obtain official access conditions directly before choosing between licensed service and community endpoint wrappers. No inference of API or redistribution permission from public accessibility or code license.
 
+## Codal statements from the owner's computer (2026-12-23)
+
+Codal answers only Iranian addresses, so Farhad chose to collect on a computer in Iran (`tools/codal/`), not on a paid
+server. The kit reads public letters one at a time, about 4 seconds apart, about 4 requests per company, and waits 15
+minutes or more when Codal shows its security code; it never answers it. The owner sends back `codal-data.zip`, and
+`python -m v4invest.codal_facts import` keeps only the figures and a link to each letter. Parser adapted from
+iran-bourse-mcp (MIT, `tools/codal/NOTICE.txt`). Codal's own terms page could not be read from here, so the registry entry
+stays unreviewed.
+
 ## Qualification matrix
 
 Use a fixed public test universe (e.g. فملی، فولاد، وبملت، شپنا, one ETF, one rights instrument if currently listed). Include inactive/renamed tickers in historical coverage tests. No private holdings or user account data.

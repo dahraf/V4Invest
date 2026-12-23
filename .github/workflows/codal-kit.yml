@@ -1,0 +1,39 @@
+name: Codal kit
+
+# The collector runs on a Windows computer in Iran; this starts the built kit on Windows once.
+on:
+  pull_request:
+    paths: ['tools/codal/**', 'v4invest/codal_page.py', '.github/workflows/codal-kit.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the kit
+        shell: bash
+        run: |
+          echo '{"rows":[{"instrument_type":"stock","instrument_id":"tse:1","symbol":"نمونه","market_cap":"1"}]}' > market.json
+          python -X utf8 tools/codal/build_kit.py --market market.json --out kit.zip
+      - name: Unpack and run it with its own Python
+        shell: pwsh
+        run: |
+          Expand-Archive kit.zip run
+          cd run/v4invest-codal
+          Set-Content stub.py @'
+          import http.server, threading, subprocess, sys, json, urllib.request, time
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'{"Letters":[]}')
+              def log_message(self, *a): pass
+          s = http.server.ThreadingHTTPServer(('127.0.0.1', 8791), H)
+          threading.Thread(target=s.serve_forever, daemon=True).start()
+          import ssl; ssl.create_default_context()
+          sys.exit(subprocess.run(['cmd', '/c', 'start.bat', '--plain', '--gap', '0', '--search', 'http://127.0.0.1:8791/q'], stdin=subprocess.DEVNULL, timeout=90).returncode)
+          '@
+          python\python.exe -X utf8 stub.py
+          if (-not (Test-Path codal-data.zip)) { exit 1 }

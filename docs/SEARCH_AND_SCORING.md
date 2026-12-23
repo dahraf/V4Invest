@@ -39,6 +39,10 @@ published. Preference: consolidated, then audited, then latest publication; disa
 TTM = latest interim + last annual − prior-year interim (periods matched within a week because Jalali fiscal
 ends drift against Gregorian dates).
 
+`codal_facts.py`: the figures collected from Codal (`docs/SOURCE_QUALIFICATION.md`), the company's own statements, not the
+consolidated ones. A letter whose assets differ from liabilities plus equity by more than 0.5 % is not used. Earnings and
+book value per share use the exchange's current share count, so a later capital increase does not distort them.
+
 `flows.py`: daily individual/institutional buy/sell volume, value and count; volumes must balance. Summary:
 individual net inflow and buyer power (average individual buy ticket ÷ average sell ticket).
 
