@@ -190,8 +190,6 @@ def collect(store: Path, key: str, *, now: datetime | None = None, sleep=time.sl
             _write(target,
                    {'source_id': SOURCE_ID, 'service': name, 'observed_at': now.isoformat(), 'payload': payload})
             done['snapshots'].append(name)
-        if current == 2:
-            done['navs'] = _collect_navs(store, key, now, spend)
         path = store / 'codal' / 'announcements.json.gz'
         known = _read(path)['announcements'] if path.exists() else []
         known_ids = {str(a.get('tracing_no')) for a in known}
@@ -205,6 +203,8 @@ def collect(store: Path, key: str, *, now: datetime | None = None, sleep=time.sl
             if not batch or any(str(a.get('tracing_no')) in known_ids for a in batch):
                 break  # reached what we already have
         _write(path, {'source_id': SOURCE_ID, 'updated_at': now.isoformat(), 'announcements': known})
+        if current == 2:  # last: a refused NAV must not cost the announcements
+            done['navs'] = _collect_navs(store, key, now, spend)
     except Stop as exc:
         done['stopped'] = str(exc)
     return done
