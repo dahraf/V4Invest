@@ -205,3 +205,27 @@ def slim(ds: dict) -> dict:
                                   "cells": [{k: c[k] for k in CELL_KEYS if k in c} for c in t.get("cells") or [] if isinstance(c, dict)]}
                                  for t in sheet.get("tables") or []]} for sheet in ds.get("sheets") or []]
     return out
+
+
+def period(letter: dict) -> dict | None:
+    """What the title says: period end, months, audited, consolidated. None for a subsidiary's report."""
+    title = tidy(letter.get('Title'))
+    end = re.search(r'منتهی به\s*(\d{4}/\d{2}/\d{2})', title)
+    if not end or re.search(r'\(\s*شرکت[^)]*\)\s*$', title):
+        return None
+    months = re.search(r'(\d+)\s*ماهه', title)
+    return {'end': end[1], 'months': int(months[1]) if months else 12, 'audited': 'حسابرسی شده' in title,
+            'consolidated': 'تلفیقی' in title}
+
+
+def pick(letters: list[dict], symbol: str) -> list[dict]:
+    """The company's own readable statements, best first: newest period, the company alone before the
+    consolidated one, audited, newest publication."""
+    own = []
+    for letter in letters:
+        about = period(letter)
+        if about and key(letter.get('Symbol')) == key(symbol) and letter.get('HasHtml') and not letter.get('IsEstimate') \
+                and str(letter.get('Url') or '').lstrip('/').startswith('Reports/Decision.aspx'):
+            own.append((about['end'], about['months'], not about['consolidated'], about['audited'],
+                        tidy(letter.get('PublishDateTime')), letter))
+    return [x[-1] for x in sorted(own, key=lambda x: x[:-1], reverse=True)]

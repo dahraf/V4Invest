@@ -1,15 +1,18 @@
-"""Builds v4invest-codal.zip: the collector, the company list and, for Windows, the official Python.
+"""Builds the collector for each device: Windows (with the official Python inside), macOS, and the sources of
+the Android app.
 
-    python tools/codal/build_kit.py --market dist/data/market-balanced.json --out v4invest-codal.zip
+    python tools/codal/build_kit.py --market dist/data/market-balanced.json --out build/
 
 Windows needs nothing installed: the kit carries python.exe from the `python` package the Python project
-publishes on nuget.org, checked against its catalogue hash. macOS and Linux use their own python3.
+publishes on nuget.org, checked against its catalogue hash. macOS uses its own python3. `--code` puts
+the owner's upload code into the desktop kits; never publish such a kit.
 """
 import argparse
 import base64
 import hashlib
 import io
 import json
+import shutil
 import zipfile
 from pathlib import Path
 from urllib.request import urlopen
@@ -25,12 +28,12 @@ README = '''جمع‌آوری صورت‌های مالی از کدال برای 
 
 ۱. فایل zip را کامل در یک پوشه باز کن (Extract All).
 ۲. VPN را خاموش کن.
-۳. ویندوز: روی start.bat دو بار بزن. مک: در Terminal بنویس sh و فایل start.command را بکش داخل پنجره، بعد Enter.
-۴. صفحه‌ای باز می‌شود که پیشرفت کار را نشان می‌دهد. پنجرهٔ سیاه را نبند.
-۵. آخر کار فایل codal-data.zip را در گفت‌وگو بفرست.
+۳. ویندوز: روی start.bat دو بار بزن. مک: در Terminal بنویس sh، یک فاصله بگذار، فایل start.command را بکش داخل پنجره و Enter بزن.
+۴. صفحه‌ای باز می‌شود. «شروع» را بزن. پنجرهٔ سیاه را نبند.
 
-کار چند ساعت طول می‌کشد چون عمداً آرام است. هر وقت خواستی ببندش و دوباره اجرا کن، از همان‌جا ادامه می‌دهد.
-برنامه فقط گزارش‌های عمومی کدال را می‌خواند و چیزی از کامپیوترت جایی نمی‌فرستد.
+هر بار حدود ۸ دقیقه کار می‌کند و نتیجه را خودش به سایت می‌فرستد. بار بعد از همان‌جا ادامه می‌دهد.
+برنامه فقط گزارش‌های عمومی کدال را می‌خواند و همان‌ها را می‌فرستد.
+این فایل کد ارسال تو را دارد. آن را به کسی نده.
 '''
 
 
@@ -61,20 +64,32 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--market', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--code', default='')
     args = parser.parse_args()
     listed = symbols(args.market)
-    files = [('collector.py', (HERE / 'collector.py').read_bytes()), ('progress.html', (HERE / 'progress.html').read_bytes()),
-             ('NOTICE.txt', (HERE / 'NOTICE.txt').read_bytes()),
-             ('codal_page.py', (HERE.parent.parent / 'v4invest' / 'codal_page.py').read_bytes()),
-             ('symbols.json', json.dumps(listed, ensure_ascii=False).encode()), ('start.bat', WINDOWS.encode()),
-             ('README-fa.txt', b'\xef\xbb\xbf' + README.replace('\n', '\r\n').encode()), *windows_python()]
-    with zipfile.ZipFile(args.out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as kit:
-        for name, body in files:
-            kit.writestr(f'v4invest-codal/{name}', body)
-        unix = zipfile.ZipInfo('v4invest-codal/start.command')
-        unix.external_attr = 0o755 << 16
-        kit.writestr(unix, UNIX)
-    print(len(listed), 'companies,', args.out.stat().st_size // 1024, 'KB')
+    shared = {'collector.py': (HERE / 'collector.py').read_bytes(), 'progress.html': (HERE / 'progress.html').read_bytes(),
+              'codal_page.py': (HERE.parent.parent / 'v4invest' / 'codal_page.py').read_bytes(),
+              'symbols.json': json.dumps(listed, ensure_ascii=False).encode()}
+    android = args.out / 'android'
+    shutil.rmtree(android, ignore_errors=True)
+    shutil.copytree(HERE / 'android', android)
+    sources = android / 'app' / 'src' / 'main' / 'python'
+    sources.mkdir(parents=True)
+    for name, body in shared.items():
+        (sources / name).write_bytes(body)
+    common = {**shared, 'NOTICE.txt': (HERE / 'NOTICE.txt').read_bytes(),
+              'README-fa.txt': b'\xef\xbb\xbf' + README.replace('\n', '\r\n').encode(), **({'code.txt': args.code.encode()} if args.code else {})}
+    for system, extra in (('windows', {'start.bat': WINDOWS.encode(), **dict(windows_python())}), ('mac', {})):
+        target = args.out / f'v4invest-codal-{system}.zip'
+        with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as kit:
+            for name, body in {**common, **extra}.items():
+                kit.writestr(f'v4invest-codal/{name}', body)
+            if system == 'mac':
+                script = zipfile.ZipInfo('v4invest-codal/start.command')
+                script.external_attr = 0o755 << 16
+                kit.writestr(script, UNIX)
+        print(target.name, target.stat().st_size // 1024, 'KB')
+    print(len(listed), 'companies')
 
 
 if __name__ == '__main__':

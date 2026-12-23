@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -46,13 +47,15 @@ def letter(title, serial, symbol='نمونه'):
 class CodalTests(unittest.TestCase):
     def setUp(self):
         test = self
-        self.requests, self.captcha = [], 0
+        self.requests, self.captcha, self.uploads, self.online = [], 0, [], True
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 url, q = urlparse(self.path), parse_qs(urlparse(self.path).query)
                 test.requests.append(self.path)
-                if url.path == '/q':
+                if url.path == '/codal/work':
+                    body = 'not ready'
+                elif url.path == '/q':
                     page = q['PageNumber'][0] if q['Symbol'][0] == 'نمونه' else '9'
                     subsidiary = letter(OWN + ' (شرکت زیرمجموعه)', 'sub')
                     body = json.dumps({'Letters': {'1': [subsidiary] * 20, '2': [subsidiary, letter(OWN, 'own')]}.get(page, [])})
@@ -65,6 +68,14 @@ class CodalTests(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body.encode())
 
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers['Content-Length']))
+                good = self.headers['X-Code'] == 'TESTCODE'
+                if good and test.online:
+                    test.uploads.append(body)
+                self.send_response(401 if not good else 202 if test.online else 502)
+                self.end_headers()
+
             def log_message(self, *args):
                 pass
 
@@ -76,35 +87,76 @@ class CodalTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
 
-    def job(self):
+    def job(self, code='TESTCODE'):
+        (self.folder / 'code.txt').write_text(code)
         base = f'http://127.0.0.1:{self.server.server_port}'
         items = [{'id': 'tse:11111', 'symbol': 'نمونه'}, {'id': 'tse:22222', 'symbol': 'بی‌گزارش'}]
-        return collector.Job(collector.Codal(base + '/q', base, gap=0), items, self.folder / 'data', cooldown=.01, retry=.01)
+        return collector.Job(collector.Codal(base + '/q', base, gap=0), collector.Sync(base, self.folder / 'code.txt'), self.folder / 'data', items,
+                             cooldown=.01, retry=.01)
 
     def test_collects_own_statements_waits_out_a_captcha_and_resumes(self):
         self.captcha = 2
         job = self.job()
-        job.run()
+        job.run(all_of_it=True)
         self.assertEqual((job.state['phase'], job.state['done'], job.state['found'], job.state['failed']), ('done', 2, 1, 0))
         self.assertFalse([r for r in self.requests if 'LetterSerial=sub' in r])
-        before = len(self.requests)
+        self.requests.clear()
         again = self.job()
         again.run()
-        self.assertEqual((again.state['done'], len(self.requests)), (2, before))
+        self.assertEqual((again.state['total'], self.requests), (0, ['/codal/work']))
+
+    def test_a_short_run_stops_at_the_captcha_and_the_next_one_goes_on(self):
+        self.captcha = 1
+        job = self.job()
+        job.run()
+        self.assertEqual((job.state['phase'], job.state['reason'], job.state['done']), ('done', 'busy', 0))
+        job.run()
+        self.assertEqual((job.state['left'], len(self.uploads)), (0, 1))
+
+    def test_unsent_letters_wait_for_a_connection_and_the_right_code(self):
+        self.online = False
+        job = self.job()
+        job.run()
+        self.assertEqual((job.state['unsent'], self.uploads), (2, []))
+        self.online = True
+        wrong = self.job('WRONGCODE')
+        wrong.finish()
+        self.assertEqual((wrong.state['unsent'], wrong.state['code']), (2, False))
+        right = self.job()
+        right.finish()
+        right.finish()
+        self.assertEqual((right.state['unsent'], right.state['sent'], len(self.uploads)), (0, True, 1))
 
     def test_facts_carry_periods_units_and_publication(self):
         self.job().run()
-        facts, seen = codal_facts.read_zip(self.folder / 'codal-data.zip')
-        self.assertEqual(seen, {'companies': 2, 'with_statements': 1, 'used': 1})
+        found = codal_facts.read_zip(self.folder / 'codal-data.zip')
+        facts = found['facts']
+        self.assertEqual(found['seen'], {'companies': 2, 'with_statements': 1, 'used': 1})
         net = {(f['period_end'], f['period_months']): f['value'] for f in facts if f['metric'] == 'net_income'}
         self.assertEqual(net, {('2026-09-22', 6): '-20000000', ('2025-09-22', 6): '50000000', ('2026-03-20', 12): '100000000'})
         self.assertEqual({f['published_at'] for f in facts}, {'2026-10-22T11:07:00+00:00'})
-        self.assertEqual(codal_facts.save(self.folder / 's', facts), codal_facts.save(self.folder / 's', facts))
+        self.assertEqual(codal_facts.save(self.folder / 's', found), codal_facts.save(self.folder / 's', found))
         db = sqlite3.connect(':memory:')
         initialize_fundamentals(db)
         codal_facts.load(db, self.folder / 's')
         self.assertEqual(trailing_twelve_months(db, 'tse:11111', 'net_income')['value'], '30000000')
         self.assertEqual(trailing_twelve_months(db, 'tse:11111', 'eps')['value'], '3')
+
+    def test_work_lists_unread_companies_and_newer_letters(self):
+        self.job().run()
+        store, today = self.folder / 's', date(2026, 12, 23)
+        codal_facts.save(store, codal_facts.read_zip(self.folder / 'codal-data.zip'))
+        rows = [{'instrument_type': kind, 'instrument_id': f'tse:{n}', 'symbol': s, 'sector': 'بانکها', 'market_cap': str(n)}
+                for kind, n, s in (('stock', 11111, 'نمونه'), ('stock', 22222, 'بی‌گزارش'), ('stock', 33333, 'تازه'), ('fund', 44444, 'صندوق'))]
+
+        def feed(title, number):
+            return {'tracing_no': number, 'l18': 'نمونه', 'title': title, 'date_publish': '1405-10-01', 'time_publish': '10:00:00',
+                    'link': 'https://codal.ir/Reports/Decision.aspx?LetterSerial=new&rt=0&let=6&ct=0&ft=-1'}
+        same, audited = feed(OWN, 1), feed(OWN.replace('نشده', 'شده'), 2)
+        self.assertEqual([w['id'] for w in codal_facts.work(store, [same], rows, today)], ['tse:33333'])
+        due = codal_facts.work(store, [same, audited], rows, today)
+        self.assertEqual([(w['id'], (w.get('letter') or {}).get('TracingNo')) for w in due], [('tse:33333', None), ('tse:11111', 2)])
+        self.assertTrue(due[1]['letter']['Url'].startswith('/Reports/Decision.aspx?LetterSerial=new'))
 
     def test_a_balance_sheet_that_does_not_balance_is_not_used(self):
         odd = {**SHEETS, 0: (*SHEETS[0][:2], [('جمع دارایی‌ها', '1000', '1'), ('جمع بدهی‌ها', '1', '1'), ('جمع حقوق مالکانه', '400', '1')])}

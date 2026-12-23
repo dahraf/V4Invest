@@ -1,15 +1,16 @@
-"""Collects companies' financial statements from Codal, on a computer with an Iranian connection.
+"""Collects companies' financial statements from Codal, on a device with an Iranian connection.
 
-Codal answers only Iranian addresses, so this runs on the owner's computer, not on a cloud runner. It reads
-public letters one at a time, slowly, and keeps what it has: close it and start it again whenever you like.
-It sends nothing anywhere; the result is one file, codal-data.zip. When Codal asks for a security code it
-waits, it never tries to answer it.
+Codal answers only Iranian addresses, so this runs on the owner's computer or phone, not on a cloud runner.
+It asks the site which companies need a newer statement, reads those public letters one at a time, and sends
+them back. One run lasts a few minutes: what is left waits for the next. When Codal asks for a security code
+it waits; it never answers it.
 
-    python collector.py            # opens a progress page in the browser
-    python collector.py --plain    # progress in the terminal only
+    python collector.py            # opens the page with the start button
+    python collector.py --plain    # one run in the terminal, nothing sent
 """
 import argparse
 import gzip
+import io
 import json
 import random
 import re
@@ -34,7 +35,9 @@ except ImportError:  # run from the repository instead of the kit
 
 SEARCH, SITE = 'https://search.codal.ir/api/search/v2/q', 'https://www.codal.ir'
 STATEMENTS = 6  # Codal's letter type of financial statements
-GAP = 4.0  # seconds between requests
+GAP = 2.0  # seconds between requests: Codal shuts out an address that asks in bursts
+SYNC = 'https://invest-sync.v4hub.store'
+RUN_MINUTES, SEND_MINUTES = 8, 30
 COOLDOWN = 15 * 60  # after a security code or HTTP 429
 RETRY = 30  # while Codal does not answer
 KINDS = ('income', 'balance', 'cashflow')
@@ -89,30 +92,6 @@ class Codal:
         return html
 
 
-def period(letter: dict) -> dict | None:
-    """What the title says: period end, months, audited, consolidated. None for a subsidiary's report."""
-    title = page.tidy(letter.get('Title'))
-    end = re.search(r'منتهی به\s*(\d{4}/\d{2}/\d{2})', title)
-    if not end or re.search(r'\(\s*شرکت[^)]*\)\s*$', title):
-        return None
-    months = re.search(r'(\d+)\s*ماهه', title)
-    return {'end': end[1], 'months': int(months[1]) if months else 12, 'audited': 'حسابرسی شده' in title,
-            'consolidated': 'تلفیقی' in title}
-
-
-def pick(letters: list[dict], symbol: str) -> list[dict]:
-    """The company's own readable statements, best first: newest period, the company alone before the
-    consolidated one, audited, newest publication."""
-    own = []
-    for letter in letters:
-        about = period(letter)
-        if about and page.key(letter.get('Symbol')) == page.key(symbol) and letter.get('HasHtml') and not letter.get('IsEstimate') \
-                and str(letter.get('Url') or '').lstrip('/').startswith('Reports/Decision.aspx'):
-            own.append((about['end'], about['months'], not about['consolidated'], about['audited'],
-                        page.tidy(letter.get('PublishDateTime')), letter))
-    return [x[-1] for x in sorted(own, key=lambda x: x[:-1], reverse=True)]
-
-
 def read(codal: Codal, letter: dict, kinds=KINDS) -> dict | None:
     html = codal.sheet(letter)
     options, shown = page.sheets(html), page.selected_sheet(html)
@@ -133,17 +112,23 @@ def read(codal: Codal, letter: dict, kinds=KINDS) -> dict | None:
 def company(codal: Codal, item: dict) -> dict:
     """The newest statements of one company; a bank's last full year too, which its interim reports leave empty."""
     record = {'id': item['id'], 'symbol': item['symbol'], 'statements': []}
-    for number in range(1, 5):  # the parent's list is often full of its subsidiaries' reports
+    if item.get('letter'):
+        record['tried'] = item['letter'].get('TracingNo')
+        # the site already knows the newest letter: no search needed
+        found = read(codal, item['letter'])
+        if found:
+            record['statements'].append(found)
+    for number in range(1, 5) if not record['statements'] else ():  # the parent's list is often full of its subsidiaries' reports
         letters = codal.letters(item['symbol'], number)
-        for letter in pick(letters, item['symbol'])[:3]:
+        for letter in page.pick(letters, item['symbol'])[:3]:
             found = read(codal, letter)
             if found:
                 record['statements'].append(found)
                 break
         if record['statements'] or len(letters) < 20:
             break
-    if item.get('annual') and record['statements'] and period(record['statements'][0]['letter'])['months'] != 12:
-        for letter in pick(codal.letters(item['symbol'], months=12), item['symbol'])[:2]:
+    if item.get('annual') and record['statements'] and page.period(record['statements'][0]['letter'])['months'] != 12:
+        for letter in page.pick(codal.letters(item['symbol'], months=12), item['symbol'])[:2]:
             found = read(codal, letter, ('income', 'cashflow'))
             if found:
                 record['statements'].append(found)
@@ -151,34 +136,125 @@ def company(codal: Codal, item: dict) -> dict:
     return record
 
 
-class Job:
-    def __init__(self, codal: Codal, items: list[dict], out: Path, cooldown=COOLDOWN, retry=RETRY):
-        self.codal, self.items, self.out, self.cooldown, self.retry = codal, items, out, cooldown, retry
-        self.state = {'phase': 'start', 'total': len(items), 'done': 0, 'found': 0, 'now': '', 'until': 0, 'failed': 0}
-        out.mkdir(parents=True, exist_ok=True)
+class Sync:
+    """The site's side: which companies are due, and where finished ones go."""
 
+    def __init__(self, base: str, code_file: Path):
+        self.base, self.code_file = base, code_file
+        self.openers = [build_opener(ProxyHandler({})), build_opener()]  # direct, then the system's proxy
+
+    @property
+    def code(self) -> str:
+        return self.code_file.read_text(encoding='utf-8').strip() if self.code_file.exists() else ''
+
+    def _ask(self, path: str, body: bytes | None = None) -> bytes:
+        problem = None
+        for opener in self.openers:
+            try:
+                request = Request(self.base + path, data=body, headers={'User-Agent': 'V4Invest-codal/2', 'X-Code': self.code,
+                                                                        'Content-Type': 'application/zip'})
+                with opener.open(request, timeout=60) as response:
+                    return response.read(5_000_000)
+            except HTTPError as exc:
+                raise PermissionError if exc.code == 401 else Unreachable(f'HTTP {exc.code}') from None
+            except (URLError, OSError) as exc:
+                problem = type(getattr(exc, 'reason', exc)).__name__
+        raise Unreachable(problem)
+
+    def work(self) -> list[dict]:
+        rows = json.loads(self._ask('/codal/work'))
+        return [r for r in rows if re.fullmatch(r'tse:\d{1,25}', str(r.get('id'))) and r.get('symbol')]
+
+    def send(self, bundle: bytes) -> None:
+        self._ask('/codal/upload', bundle)
+
+
+class Job:
+    def __init__(self, codal: Codal, sync: Sync | None, out: Path, bundled: list[dict], cooldown=COOLDOWN, retry=RETRY,
+                 minutes=RUN_MINUTES, send_every=SEND_MINUTES):
+        self.codal, self.sync, self.out, self.bundled = codal, sync, out, bundled
+        self.cooldown, self.retry, self.minutes, self.send_every = cooldown, retry, minutes, send_every
+        self.state = {'phase': 'idle', 'total': 0, 'done': 0, 'found': 0, 'now': '', 'until': 0, 'failed': 0, 'left': None, 'unsent': 0,
+                      'sent': False, 'code': bool(sync and sync.code), 'reason': ''}
+        self.stopping, self.thread = threading.Event(), None
+        out.mkdir(parents=True, exist_ok=True)
+        self.state['unsent'] = len(self.unsent())
+
+    # ---- files: one per company, and the list of those already sent
     def path(self, item: dict) -> Path:
         return self.out / f"{re.sub(r'[^0-9a-zA-Z]', '-', item['id'])}.json.gz"
 
+    def stored(self, item: dict) -> dict | None:
+        try:
+            return json.loads(gzip.decompress(self.path(item).read_bytes()))
+        except (OSError, EOFError, ValueError):
+            return None
+
+    def sent(self) -> dict:
+        try:
+            return json.loads((self.out / 'sent.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+
+    def unsent(self) -> list[Path]:
+        sent = self.sent()
+        return [f for f in sorted(self.out.glob('*.json.gz')) if sent.get(f.name) != f.stat().st_mtime_ns]
+
+    def due(self, items: list[dict]) -> list[dict]:
+        """Companies whose newest statement is not on this device yet."""
+        waiting = []
+        for item in items:
+            record = self.stored(item)
+            read_numbers = {str((record or {}).get('tried'))} | {str(s['letter'].get('TracingNo')) for s in (record or {}).get('statements') or []}
+            if record is None or item.get('letter') and str(item['letter'].get('TracingNo')) not in read_numbers:
+                waiting.append(item)
+        return waiting
+
+    # ---- control
+    def start(self, all_of_it: bool = False) -> None:
+        if self.thread is None or not self.thread.is_alive():
+            self.stopping.clear()
+            self.state.update(phase='start', done=0, found=0, failed=0, sent=False, reason='')
+            self.thread = threading.Thread(target=self._guard, args=(all_of_it,), daemon=True)
+            self.thread.start()
+
+    def stop(self) -> None:
+        self.stopping.set()
+
+    def _guard(self, all_of_it: bool) -> None:
+        try:
+            self.run(all_of_it)
+        except Exception as exc:
+            print(type(exc).__name__, exc, file=sys.stderr)
+            self.state.update(phase='failed', reason=type(exc).__name__)
+
     def pause(self, phase: str, seconds: float) -> None:
         self.state.update(phase=phase, until=time.time() + seconds)
-        time.sleep(seconds)
+        self.stopping.wait(seconds)
 
-    def run(self) -> None:
-        for item in self.items:
-            if self.path(item).exists():
-                self._count(json.loads(gzip.decompress(self.path(item).read_bytes())))
-        busy = 0
-        for item in self.items:
+    def run(self, all_of_it: bool = False) -> None:
+        items = self.bundled
+        if self.sync:
+            try:
+                items = self.sync.work()
+            except (Unreachable, PermissionError, ValueError):
+                pass  # the list that came with the program is older but usable
+        waiting = self.due(items)
+        self.state.update(total=len(waiting), left=len(waiting), phase='connect')
+        ends = None if all_of_it else time.monotonic() + self.minutes * 60
+        last_sent, busy = time.monotonic(), 0
+        for item in waiting:
             errors = 0
-            while not self.path(item).exists():
-                if self.state['phase'] == 'busy':
-                    self.state['phase'] = 'work'
+            while not self.stopping.is_set() and not (ends and time.monotonic() > ends):
                 self.state['now'] = item['symbol']
                 try:
                     record, busy = company(self.codal, item), 0
                 except Busy:
                     busy += 1
+                    if not all_of_it:  # the next run goes on from here
+                        self.state['reason'] = 'busy'
+                        ends = 0.1
+                        break
                     self.pause('busy', min(self.cooldown * busy, self.cooldown * 4))
                     continue
                 except Unreachable as exc:
@@ -193,45 +269,96 @@ class Job:
                     self.state['failed'] += 1
                     print(f"{item['id']}: {type(exc).__name__}", file=sys.stderr)
                     break
-                self.state['phase'] = 'work'
                 record['fetched_at'] = datetime.now(timezone.utc).isoformat()
                 part = self.path(item).with_suffix('.part')
                 part.write_bytes(gzip.compress(json.dumps(record, ensure_ascii=False, separators=(',', ':')).encode()))
                 part.replace(self.path(item))
-                self._count(record)
-                if self.state['done'] % 25 == 0:
-                    self.pack()
-        self.pack()
-        self.state.update(phase='done', now='')
+                self.state.update(phase='work', done=self.state['done'] + 1, found=self.state['found'] + bool(record['statements']),
+                                  left=self.state['left'] - 1, unsent=self.state['unsent'] + 1, reason='')
+                break
+            if self.stopping.is_set() or ends and time.monotonic() > ends:
+                break
+            if time.monotonic() - last_sent > self.send_every * 60:
+                self.send()
+                last_sent = time.monotonic()
+        self.state['now'] = ''
+        self.finish()
 
-    def _count(self, record: dict) -> None:
-        self.state['done'] += 1
-        self.state['found'] += bool(record['statements'])
+    def finish(self) -> None:
+        self.send()
+        self.state['phase'] = 'done'
 
-    def pack(self) -> None:
-        target = self.out.parent / 'codal-data.zip'
-        part = target.with_suffix('.part')
-        with zipfile.ZipFile(part, 'w', zipfile.ZIP_STORED) as bundle:
-            for file in sorted(self.out.glob('*.json.gz')):
+    def send(self) -> None:
+        """What the site has not seen yet, in one zip, also kept as codal-data.zip. A failure keeps it for next time."""
+        files = self.unsent()
+        self.state['unsent'] = len(files)
+        if not files:
+            return
+        marks = {f.name: f.stat().st_mtime_ns for f in files}
+        memory = io.BytesIO()
+        with zipfile.ZipFile(memory, 'w', zipfile.ZIP_STORED) as bundle:
+            for file in files:
                 bundle.write(file, file.name)
         try:
-            part.replace(target)
-        except OSError:  # open in another program: the next pack replaces it
+            (self.out.parent / 'codal-data.zip').write_bytes(memory.getvalue())
+        except OSError:
             pass
+        if not self.sync or not self.sync.code:
+            return
+        self.state['phase'] = 'sending'
+        try:
+            self.sync.send(memory.getvalue())
+        except PermissionError:
+            self.state.update(code=False, reason='code')
+            return
+        except Unreachable as exc:
+            self.state['reason'] = f'send {exc}'
+            return
+        (self.out / 'sent.json').write_text(json.dumps({**self.sent(), **marks}), encoding='utf-8')
+        self.state.update(unsent=len(self.unsent()), sent=True)
 
 
 def serve(job: Job) -> str:
     html = (HERE / 'progress.html').read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            body, kind = (json.dumps({**job.state, 'folder': str(job.out.parent)}).encode(), 'application/json') \
-                if self.path == '/state' else (html, 'text/html; charset=utf-8')
-            self.send_response(200)
+        def _answer(self, status: int, body: bytes, kind: str) -> None:
+            self.send_response(status)
             self.send_header('Content-Type', kind)
             self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _state(self) -> None:
+            self._answer(200, json.dumps({**job.state, 'minutes': job.minutes, 'folder': str(job.out.parent)}).encode(), 'application/json')
+
+        def do_GET(self):
+            if self.path == '/state':
+                self._state()
+            else:
+                self._answer(200, html, 'text/html; charset=utf-8')
+
+        def do_POST(self):
+            if self.headers.get('X-V4') != '1':  # another web page cannot set this header
+                self._answer(403, b'', 'text/plain')
+                return
+            body = self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 200)).decode('utf-8', 'replace').strip()
+            running = job.thread is not None and job.thread.is_alive()
+            if self.path == '/start':
+                job.start(body == 'all')
+            elif self.path == '/stop':
+                job.stop()
+            elif self.path == '/code' and job.sync and re.fullmatch(r'[A-Za-z0-9-]{8,64}', body):
+                job.sync.code_file.write_text(body, encoding='utf-8')
+                job.state['code'] = True
+            if self.path in ('/code', '/send') and not running:
+                job.stopping.clear()
+                job.state['reason'] = ''
+                job.thread = threading.Thread(target=job.finish, daemon=True)
+                if job.unsent():
+                    job.thread.start()
+            self._state()
 
         def log_message(self, *args):
             pass
@@ -241,31 +368,36 @@ def serve(job: Job) -> str:
     return f'http://127.0.0.1:{server.server_port}/'
 
 
+def bundled(path: Path = HERE / 'symbols.json') -> list[dict]:
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def android(folder: str) -> str:
+    """Called by the Android app: starts the page and gives its address."""
+    home = Path(folder)
+    return serve(Job(Codal(), Sync(SYNC, home / 'code.txt'), home / 'data', bundled()))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--plain', action='store_true', help='no browser page')
+    parser.add_argument('--plain', action='store_true', help='no page; read everything that is due, send nothing')
     parser.add_argument('--symbols', type=Path, default=HERE / 'symbols.json')
     parser.add_argument('--out', type=Path, default=HERE / 'data')
-    parser.add_argument('--limit', type=int, default=0)
     parser.add_argument('--search', default=SEARCH, help=argparse.SUPPRESS)  # the tests' stand-in for Codal
     parser.add_argument('--site', default=SITE, help=argparse.SUPPRESS)
     parser.add_argument('--gap', type=float, default=GAP, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    items = json.loads(args.symbols.read_text(encoding='utf-8'))
-    job = Job(Codal(args.search, args.site, args.gap), items[:args.limit] if args.limit else items, args.out)
-    worker = threading.Thread(target=job.run, daemon=True)
-    worker.start()
-    if not args.plain:
-        address = serve(job)
-        print('Progress page:', address)
-        webbrowser.open(address)
-    print('Keep this window open. Close it to stop; start again to continue.')
-    while worker.is_alive():
-        worker.join(5)
-        print(f"\r{job.state['done']}/{job.state['total']}  {job.state['phase']}      ", end='', flush=True)
-    print('\nFinished: codal-data.zip')
-    if not args.plain:
-        time.sleep(3600)  # keep the page alive
+    sync = None if args.plain else Sync(SYNC, HERE / 'code.txt')
+    job = Job(Codal(args.search, args.site, args.gap), sync, args.out, bundled(args.symbols))
+    if args.plain:
+        job.run(all_of_it=True)
+        print(f"{job.state['done']} read, {job.state['found']} with statements: codal-data.zip")
+        return
+    address = serve(job)
+    print('Page:', address)
+    print('Keep this window open while it works.')
+    webbrowser.open(address)
+    threading.Event().wait()
 
 
 if __name__ == '__main__':

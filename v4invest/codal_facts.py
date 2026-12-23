@@ -13,16 +13,17 @@ import json
 import re
 import sqlite3
 import zipfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from .codal_page import grids, key, meta, tidy, unit_multiplier
+from .codal_page import grids, key, meta, period, pick, tidy, unit_multiplier
 from .fundamentals import import_facts
 from .market_calendar import jalali_to_gregorian
 from .prices import MARKET_TZ
 
 SOURCE_ID = 'codal'
 MAX_MEMBER = 5_000_000
+URL = re.compile(r'Reports/Decision\.aspx\?[\w%&=.+/-]{1,300}')
 # metric -> labels; "=" is the whole label, otherwise its beginning
 ROWS = {
     'income': {
@@ -169,43 +170,88 @@ def statement_facts(instrument_id: str, statement: dict) -> list[dict]:
     return rows
 
 
-def read_zip(path: Path) -> tuple[list[dict], dict]:
-    facts, seen = [], {'companies': 0, 'with_statements': 0, 'used': 0}
+def read_zip(path: Path) -> dict:
+    """Checked content of a collected zip: {'facts': [...], 'letters': {id: newest letter read}, 'seen': counts}.
+    The file comes from outside, so only expected names, sizes and shapes are taken."""
+    facts, letters, seen = [], {}, {'companies': 0, 'with_statements': 0, 'used': 0}
     with zipfile.ZipFile(path) as bundle:
-        for info in bundle.infolist():
+        for info in bundle.infolist()[:5000]:
             if not re.fullmatch(r'[0-9A-Za-z-]+\.json\.gz', info.filename) or info.file_size > MAX_MEMBER:
                 continue
-            with bundle.open(info) as raw, gzip.open(raw) as text:
-                body = text.read(MAX_MEMBER * 10 + 1)
-            if len(body) > MAX_MEMBER * 10:
+            try:
+                with bundle.open(info) as raw, gzip.open(raw) as text:
+                    body = text.read(MAX_MEMBER * 10 + 1)
+                if len(body) > MAX_MEMBER * 10:
+                    continue
+                record = json.loads(body)
+                iid = record['id']
+                if not re.fullmatch(r'tse:\d{5,25}', iid):
+                    continue
+                statements = [s for s in record['statements'] if URL.fullmatch(str(s['letter'].get('Url') or '').lstrip('/'))]
+                rows = [r for s in statements for r in statement_facts(iid, s)]
+                day = datetime.fromisoformat(record['fetched_at']).date().isoformat()
+            except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                print('unreadable:', info.filename)
                 continue
-            record = json.loads(body)
-            if not re.fullmatch(r'tse:\d{5,25}', str(record.get('id'))):
-                continue
-            rows = [r for s in record['statements'] for r in statement_facts(record['id'], s)]
             seen['companies'] += 1
-            seen['with_statements'] += bool(record['statements'])
+            seen['with_statements'] += bool(statements)
             seen['used'] += bool(rows)
             facts += rows
-    return facts, seen
+            letters[iid] = {'day': day, 'used': bool(rows), 'tried': record.get('tried'),
+                            **({'no': statements[0]['letter'].get('TracingNo'), **(period(statements[0]['letter']) or {})} if statements else {})}
+    return {'facts': facts, 'letters': letters, 'seen': seen}
 
 
-def save(store: Path, new: list[dict]) -> int:
-    """Adds facts to the store; the same fact twice stays one."""
+def _stored(store: Path) -> dict:
     path = store / 'facts.json.gz'
-    old = json.loads(gzip.decompress(path.read_bytes()))['facts'] if path.exists() else []
-    merged = {json.dumps(r, ensure_ascii=False, sort_keys=True): r for r in old + new}
+    return json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {'facts': [], 'letters': {}}
+
+
+def save(store: Path, new: dict) -> int:
+    """Adds facts to the store; the same fact twice stays one."""
+    old = _stored(store)
+    merged = {json.dumps(r, ensure_ascii=False, sort_keys=True): r for r in old['facts'] + new['facts']}
     store.mkdir(parents=True, exist_ok=True)
-    payload = {'source_id': SOURCE_ID, 'updated_at': datetime.now(timezone.utc).isoformat(), 'facts': [merged[k] for k in sorted(merged)]}
-    path.write_bytes(gzip.compress(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode(), mtime=0))
+    payload = {'source_id': SOURCE_ID, 'updated_at': datetime.now(timezone.utc).isoformat(), 'facts': [merged[k] for k in sorted(merged)],
+               'letters': {**old['letters'], **new['letters']}}
+    (store / 'facts.json.gz').write_bytes(gzip.compress(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode(), mtime=0))
     return len(merged)
 
 
+def _feed_letter(a: dict) -> dict:
+    """A BrsApi announcement in the shape of Codal's own search."""
+    link = str(a.get('link') or '')
+    return {'TracingNo': a.get('tracing_no'), 'Symbol': a.get('l18'), 'Title': a.get('title'), 'HasHtml': True,
+            'PublishDateTime': f"{str(a.get('date_publish') or '').replace('-', '/')} {a.get('time_publish') or ''}",
+            'Url': link[link.find('/Reports/'):] if '/Reports/' in link else ''}
+
+
+def work(store: Path, announcements: list[dict], rows: list[dict], today: date) -> list[dict]:
+    """What the collector should read, most valuable companies first: those never read, and those that
+    published a newer or an audited statement since. The announcements come from the cloud's own feed, so
+    the device does not have to search Codal for them."""
+    known, feed, due = _stored(store)['letters'], {}, []
+    for a in announcements:
+        if '&let=6&' in str(a.get('link')):
+            feed.setdefault(key(a.get('l18')), []).append(_feed_letter(a))
+    for r in sorted((r for r in rows if r['instrument_type'] == 'stock' and r['instrument_id'].startswith('tse:')),
+                    key=lambda r: -float(r.get('market_cap') or 0)):
+        have = known.get(r['instrument_id'])
+        newest = next(iter(pick(feed.get(key(r['symbol']), []), r['symbol'])), None)
+        about = period(newest) if newest else None
+        if have and (not have.get('end') or not have['used']):  # nothing usable then: look again after a month
+            needed = (today - date.fromisoformat(have['day'])).days >= 30 or newest and str(newest['TracingNo']) not in (str(have.get('no')), str(have.get('tried')))
+        else:
+            needed = not have or about and str(newest['TracingNo']) != str(have.get('tried')) and \
+                (about['end'], about['months'], about['audited']) > (have['end'], have['months'], have['audited'])
+        if needed:
+            due.append({'id': r['instrument_id'], 'symbol': r['symbol'], **({'letter': newest} if newest else {}),
+                        **({'annual': True} if 'بانک' in (r.get('sector') or '') else {})})
+    return due
+
+
 def load(db: sqlite3.Connection, store: Path) -> int:
-    path = store / 'facts.json.gz'
-    if not path.exists():
-        return 0
-    payload = json.loads(gzip.decompress(path.read_bytes()))
+    payload = _stored(store)
     if payload['facts']:
         import_facts(db, SOURCE_ID, 'https://www.codal.ir/', payload['updated_at'], payload['facts'])
     return len(payload['facts'])
@@ -225,8 +271,10 @@ def main() -> None:
         with sqlite3.connect(args.db) as db:
             print('Codal facts:', load(db, args.store))
         return
-    facts, seen = read_zip(args.zip)
-    print(seen, 'facts in store:', save(args.store, facts))
+    found = read_zip(args.zip)
+    if not found['letters']:
+        raise SystemExit('Nothing usable in this file')
+    print(found['seen'], 'facts in store:', save(args.store, found))
 
 
 if __name__ == '__main__':

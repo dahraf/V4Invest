@@ -17,7 +17,7 @@ from pathlib import Path
 from .catalog import instrument_kind, normalize, secondary_listings
 from .dossier import build, with_score
 from .flows import flow_history
-from . import market_wide, track
+from . import codal_facts, market_wide, track
 from .market import coverage, overview
 from .market_wide import Extras
 from .prices import MARKET_TZ, best_history
@@ -84,6 +84,8 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     if store:
         _write(out / 'data' / 'markets.json', market_wide.overview(store))
         _write(out / 'data' / 'track.json', track.evaluate(store))
+        _write(out / 'data' / 'codal-work.json', codal_facts.work(
+            store.parent / 'codal', market_wide.codal(store), next(iter(markets.values()))['rows'], datetime.now(MARKET_TZ).date()))
         for name, content in market_wide.files(store, datetime.now(MARKET_TZ).date()).items():
             _write(out / 'data' / name, content)
     index, files = [], 0
