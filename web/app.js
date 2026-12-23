@@ -61,7 +61,7 @@ const day = (iso, kind = 'long') => (!iso ? '' : kind === 'month' ? day(iso, 'fu
 const DIMS = [['momentum', 'روند'], ['risk', 'کم‌ریسکی'], ['liquidity', 'نقدشوندگی'], ['valuation', 'ارزندگی'], ['quality', 'کیفیت سود'], ['flow', 'پول حقیقی']];
 const DIM_NOTE = { momentum: 'بازده‌ی اخیر و جای قیمت نسبت به میانگین‌ها', risk: 'نوسان کمتر و افت کمتر امتیاز بیشتری دارد', liquidity: 'ارزش معاملات روزانه و سهام شناور',
   valuation: 'قیمت نسبت به سود، در مقایسه با هم‌صنعتی‌ها', quality: 'سودآوری در صورت‌های مالی', flow: 'قدرت خرید حقیقی‌ها نسبت به فروش' };
-const STANCE = { buy_candidate: 'کاندید خرید', hold: 'خنثی', sell_candidate: 'کاندید فروش' };
+const STANCE = { buy_candidate: 'قوی', hold: 'متوسط', sell_candidate: 'ضعیف' };
 const KIND = { stock: 'سهام', fund: 'صندوق', rights: 'حق تقدم', certificate: 'گواهی', bond: 'اوراق' };
 const FUND = { equity: 'سهامی', leveraged: 'اهرمی', commodity: 'طلا و کالا', fixed_income: 'درآمد ثابت', other: 'سایر' };
 // Beside the main score, two plain questions answered only by the dimensions they name.
@@ -90,8 +90,8 @@ const METRIC = {
 const FACT = { revenue: 'درآمد', gross_profit: 'سود ناخالص', operating_income: 'سود عملیاتی', net_income: 'سود خالص', operating_cash_flow: 'جریان نقد عملیاتی',
   eps: 'سود هر سهم', dps: 'سود نقدی هر سهم', total_assets: 'دارایی‌ها', total_liabilities: 'بدهی‌ها', total_equity: 'حقوق صاحبان سهام', shares_outstanding: 'تعداد سهام' };
 function reason(r) {
-  const fixed = { 'capped at hold: preliminary': 'تا داده کامل نشود، خنثی می‌ماند.', 'capped at hold: low liquidity': 'به‌خاطر نقدشوندگی کم، بالاتر از خنثی نمی‌رود.',
-    'capped at hold: loss-making': 'شرکت زیان‌ده است، پس بالاتر از خنثی نمی‌رود.', 'loss-making on trailing earnings': 'شرکت در دوازده ماه اخیر زیان داده است.',
+  const fixed = { 'capped at hold: preliminary': 'تا داده کامل نشود، متوسط می‌ماند.', 'capped at hold: low liquidity': 'به‌خاطر نقدشوندگی کم، بالاتر از متوسط نمی‌رود.',
+    'capped at hold: loss-making': 'شرکت زیان‌ده است، پس بالاتر از متوسط نمی‌رود.', 'loss-making on trailing earnings': 'شرکت در دوازده ماه اخیر زیان داده است.',
     'no corporate-action source; unadjusted prices used': 'تاریخچه‌ی تعدیل‌شده هنوز دریافت نشده است.', 'no valuation: investment company without a net asset value': 'برای شرکت سرمایه‌گذاری، P/E معیار ارزانی نیست. بدون NAV، ارزندگی حساب نمی‌شود.',
     'price data stale': 'قیمت قدیمی است؛ نماد این روزها معامله نشده.', 'conflicting financial facts': 'منابع درباره‌ی صورت‌های مالی یکی نیستند.', 'conflicting price days excluded': 'روزهایی با قیمت متناقض کنار گذاشته شد.' }[r];
   if (fixed) return fixed;
@@ -571,7 +571,7 @@ async function dossier(symbol) {
     const verdict = s.composite == null ? 'داده برای امتیاز کم است' : s.preliminary ? 'امتیاز اولیه' : STANCE[s.stance] || 'داده برای امتیاز کم است';
     scorePanel = h('section', { class: 'panel score-panel' },
       h('h2', null, 'امتیاز V4'),
-      h('div', { class: 'verdict' }, n(s.composite == null || s.stance === 'insufficient_data' ? '–' : Math.round(s.composite), 'huge'), h('div', null, h('b', { class: s.preliminary ? 'early' : s.stance }, verdict), h('p', null, s.preliminary || s.stance === 'insufficient_data' ? `فقط ${known.length} معیار از ${DIMS.length} داده دارد. فعلاً مبنای تصمیم نیست.` : 'از 100، در مقایسه با بقیه‌ی سهم‌ها. از 65 به بالا کاندید خرید و از 35 به پایین کاندید فروش است.'))),
+      h('div', { class: 'verdict' }, n(s.composite == null || s.stance === 'insufficient_data' ? '–' : Math.round(s.composite), 'huge'), h('div', null, h('b', { class: s.preliminary ? 'early' : s.stance }, verdict), h('p', null, s.preliminary || s.stance === 'insufficient_data' ? `فقط ${known.length} معیار از ${DIMS.length} داده دارد. فعلاً مبنای تصمیم نیست.` : 'از 100، در مقایسه با بقیه‌ی سهم‌ها. از 65 به بالا قوی و از 35 به پایین ضعیف است.'))),
       looks.length ? h('div', { class: 'looks' }, looks.map(([k, x]) => h('div', null, h('h3', null, LOOK[k]), h('p', { class: 'look-n' }, h('b', null, than(x, 'بله', 'تا حدی', 'نه')), n(Math.round(x))), h('p', null, lookText(k, s))))) : null,
       h('h3', { class: 'dims-title' }, 'شش معیار'),
       h('ul', { class: 'dims' }, DIMS.map(([k, name]) => { const x = s.dimensions[k].score; return h('li', { class: x == null ? 'none' : '', title: DIM_NOTE[k] }, h('span', null, name), h('div', { class: 'track', role: 'meter', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': x ?? 0, 'aria-valuetext': x == null ? 'بدون داده' : String(Math.round(x)) }, h('i', { style: { width: `${x ?? 0}%` } })), x == null ? h('span', { class: 'dim small' }, 'بدون داده') : n(Math.round(x))); })),
@@ -629,7 +629,7 @@ async function codalPage() {
   draw(); fill(view, h('div', { class: 'wrap narrow' }, pageHead('کدال', `آخرین ${all.length} اطلاعیه‌ی ناشران.`), h('input', { class: 'field', type: 'search', placeholder: 'نماد یا بخشی از عنوان', 'aria-label': 'جست‌وجو در اطلاعیه‌ها', on: { input: (e) => { text = e.target.value; draw(); } } }), chips, out));
 }
 async function trackPage() {
-  const t = await getTrack().catch(() => null), ready = (t?.horizons || []).filter((x) => x.days), NAMES = { buy_candidate: 'کاندید خرید', hold: 'خنثی', sell_candidate: 'کاندید فروش', top_fifth: 'یک‌پنجم بالای امتیازها', bottom_fifth: 'یک‌پنجم پایین امتیازها' };
+  const t = await getTrack().catch(() => null), ready = (t?.horizons || []).filter((x) => x.days), NAMES = { buy_candidate: 'قوی', hold: 'متوسط', sell_candidate: 'ضعیف', top_fifth: 'یک‌پنجم بالای امتیازها', bottom_fifth: 'یک‌پنجم پایین امتیازها' };
   fill(view, h('div', { class: 'wrap narrow' }, pageHead('کارنامه‌ی امتیازها', 'امتیاز هر روز همان روز ثبت می‌شود و دیگر عوض نمی‌شود. اینجا می‌بینی بعدش چه شد.'),
     ready.length ? ready.map((x) => h('section', { class: 'panel' }, h('h2', null, `${x.sessions} روز معاملاتی بعد`), h('p', { class: 'lead' }, `از ${x.days} روز ثبت‌شده. میانگین بازده‌ی همه‌ی سهم‌ها در این مدت `, move(x.market), ' بود.'),
       h('div', { class: 'table-box' }, h('table', { class: 'mini' }, h('thead', null, h('tr', null, h('th', null, 'گروه'), h('th', { class: 'num' }, 'اختلاف با میانگین'), h('th', { class: 'num' }, 'بهتر از میانگین'), h('th', { class: 'num' }, 'تعداد'))), h('tbody', null, Object.entries(x.groups).map(([k, g]) => h('tr', null, h('td', null, NAMES[k] || k), h('td', { class: 'num' }, move(g.excess)), h('td', { class: 'num' }, n(`${Math.round(g.beat * 100)}%`)), h('td', { class: 'num' }, n(int(g.n)))))))))) : empty('هنوز برای قضاوت زود است', t?.recorded_days ? `امتیاز ${t.recorded_days} روز معاملاتی ثبت شده است. نخستین سنجش پس از 5 روز معاملاتی اینجا می‌آید.` : 'ثبت روزانه‌ی امتیازها از نخستین روز معاملاتی بعد شروع می‌شود و پس از 5 روز معاملاتی نخستین سنجش اینجا می‌آید.'),
