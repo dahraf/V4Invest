@@ -8,8 +8,8 @@ Each service answers for the whole market in one request, so a day costs about a
   Exchange futures, options, deposit certificates (gold, silver, rebar...), commodity funds and
   the physical market's trades of the day (producer, product, price, volume);
 - `commodity`: world prices of precious and base metals and energy (USD);
-- `bond`, `stock_futures`, `housing`: debt securities (treasury bills, sukuk), futures on shares
-  and housing-loan rights, from the all-symbols service;
+- `bond`, `stock_futures`, `warehouse`, `housing`: debt securities (treasury bills, sukuk),
+  futures on shares, warehouse certificates (saffron and others) and housing-loan rights, from the all-symbols service;
 - fund NAVs, one request a fund (nav.py), in the evening run;
 - `codal`: the newest Codal announcements, 20 a page; a run reads pages until it reaches an
   announcement already stored.
@@ -56,6 +56,7 @@ SNAPSHOTS = {
     'option': ('option', BASE + 'Tsetmc/Option.php', {}),
     'bond': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 4}),
     'stock_futures': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 3}),
+    'warehouse': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 2}),
     'housing': ('all_symbols', BASE + 'Tsetmc/AllSymbols.php', {'type': 5}),
 }
 NAV_URL = BASE + 'Tsetmc/Nav.php'

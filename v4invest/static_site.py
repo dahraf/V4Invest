@@ -20,7 +20,7 @@ from .flows import flow_history
 from . import market_wide, track
 from .market import coverage, overview
 from .market_wide import Extras
-from .prices import best_history
+from .prices import MARKET_TZ, best_history
 from .scoring import PROFILES, score_all, universe
 from .search import _candidates, search
 
@@ -53,7 +53,7 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    for name in ('app.js', 'style.css', 'theme.js', 'icon.svg'):
+    for name in ('app.js', 'markets.js', 'style.css', 'theme.js', 'icon.svg'):
         shutil.copy(WEB / name, out / name)
     shutil.copytree(WEB / 'fonts', out / 'fonts')
     html = (WEB / 'index.html').read_text(encoding='utf-8').replace(
@@ -84,6 +84,8 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
     if store:
         _write(out / 'data' / 'markets.json', market_wide.overview(store))
         _write(out / 'data' / 'track.json', track.evaluate(store))
+        for name, content in market_wide.files(store, datetime.now(MARKET_TZ).date()).items():
+            _write(out / 'data' / name, content)
     index, files = [], 0
     for n, record in enumerate(sorted(records, key=lambda r: r['instrument_id'])):
         file = f'i{n}'

@@ -136,6 +136,25 @@ function oneEdit(a, b) {
   const [s, l] = a.length < b.length ? [a, b] : [b, a];
   return [...l].some((_, i) => l.slice(0, i) + l.slice(i + 1) === s);
 }
+// How a Persian word sounds in Latin letters, consonants only: «فولاد» and "foolad" are both f-l-d.
+const SOUND = { ب: 'b', پ: 'p', ت: 't', ط: 't', ث: 's', س: 's', ص: 's', ج: 'j', چ: 'C', ح: 'h', ه: 'h', خ: 'K', د: 'd', ذ: 'z', ز: 'z', ض: 'z', ظ: 'z', ر: 'r', ژ: 'Z', ش: 'S', غ: 'G', ق: 'G', ف: 'f', ک: 'k', گ: 'g', ل: 'l', م: 'm', ن: 'n' };
+const soundFa = (text) => [...text].map((c) => SOUND[c] || (c === ' ' ? ' ' : '')).join('').replace(/([^ ])\1/g, '$1').replace(/h(?= |$)/g, '');
+const soundEn = (text) => text.toLowerCase().replace(/kh/g, 'K').replace(/sh/g, 'S').replace(/ch/g, 'C').replace(/zh/g, 'Z').replace(/gh|q/g, 'G').replace(/ph/g, 'f').replace(/x/g, 'ks').replace(/c/g, 'k').replace(/[aeiouwvy]/g, '').replace(/[^a-zA-Z ]/g, '').replace(/([^ ])\1/g, '$1').replace(/h(?= |$)/g, '');
+function soundHits(index, query) {
+  const want = soundEn(query.trim()), compact = want.replace(/ /g, '');
+  if (compact.length < 2) return [];
+  return index.map((r) => { r.sound ??= [soundFa(r.k_symbol).replace(/ /g, ''), ...r.k_names.map(soundFa)];
+    const score = r.sound[0] === compact ? 88 : r.k_isin?.slice(4, 8) === query.trim().toLowerCase() ? 86 : r.sound.slice(1).some((x) => (compact.length > 2 ? ` ${x} `.includes(` ${want} `) : x === want)) ? 72 : compact.length > 3 && r.sound.slice(1).some((x) => ` ${x}`.includes(` ${want}`)) ? 62 : 0;
+    return score ? { score, r } : null; }).filter(Boolean);
+}
+// Everything that is not a symbol page: gold, dollar, bonds, options, futures, indices and the site's own pages.
+const SITE = [['غربالگر', '#/screen', 'فیلتر screener'], ['تقویم بازار', '#/calendar', 'مجمع سررسید calendar'], ['صندوق‌ها و حباب', '#/markets/funds', 'nav صندوق طلا حباب etf fund'], ['اسناد خزانه (اخزا)', '#/markets/bonds', 'اخزا اوراق بدهی بازده ytm bond'], ['اختیار معامله', '#/markets/options', 'option آپشن'], ['مقایسه‌ی نمادها', '#/compare', 'compare'], ['کدال', '#/codal', 'codal اطلاعیه'], ['کارنامه‌ی امتیازها', '#/track', '']].map(([t, u, k]) => ({ t, u, g: 'بخش سایت', k: norm(`${t} ${k}`) }));
+async function findMore(query) {
+  if (!STATIC || !(await getMeta()).markets) return [];
+  const term = norm(query), tight = term.replace(/ /g, '');
+  return [...SITE, ...(await getMore('more'))].map((x) => { const words = x.k.split(' '), title = norm(x.t), rank = title === term ? 100 : words.includes(term) ? 93 : title.startsWith(term) || x.k.replace(/ /g, '').startsWith(tight) ? 86 : term.split(' ').every((w) => words.some((y) => y.startsWith(w))) ? 78 : term.length > 2 && x.k.includes(term) ? 66 : 0;
+    return rank ? { ...x, rank } : null; }).filter(Boolean).sort((a, b) => b.rank - a.rank);
+}
 function rankIndex(index, term) {
   const c = term.replace(/ /g, ''), hits = [];
   if (!c) return hits;
@@ -159,10 +178,11 @@ async function find(query) {
   if (/^[\x00-\x7f]+$/.test(query) && !hits.some((x) => x.score >= 90)) {
     const fixed = norm([...query.trim()].map((ch) => KEYS[ch] ?? ch).join(''));
     if (fixed !== term) hits = hits.concat(rankIndex(index, fixed).map((x) => ({ score: x.score - 5, r: x.r })));
+    hits = hits.concat(soundHits(index, query));
   }
   const seen = new Set(), weight = (x) => market.by.get(clean(x.r.symbol))?.cap || 0;
   return hits.sort((a, b) => b.score - a.score || weight(b) - weight(a)).filter((x) => !seen.has(x.r.file) && seen.add(x.r.file))
-    .map((x) => ({ symbol: clean(x.r.symbol), name: clean(x.r.name), file: x.r.file, exact: x.score >= 95 }));
+    .map((x) => ({ symbol: clean(x.r.symbol), name: clean(x.r.name), file: x.r.file, score: x.score }));
 }
 async function getDossier(symbol) {
   if (!STATIC) { const d = await json(`/api/dossier?q=${encodeURIComponent(symbol)}&profile=${profile}`); return d.found ? d : null; }
@@ -273,7 +293,7 @@ function heat(x, full) {
   return step ? `var(--map-${x > 0 ? 'up' : 'down'}-${step})` : 'var(--map-flat)';
 }
 const PERIOD = { change_1d: ['روز', 0.03], change_7d: ['هفته', 0.08], change_30d: ['ماه', 0.2] };
-let mapPeriod = 'change_1d', mapSize = 'cap', observers = [];
+let mapPeriod = 'change_1d', mapSize = 'cap', mapSector = null, observers = [];
 function observe(node, draw) {
   let width = 0;
   const ro = new ResizeObserver(() => { const w = Math.round(node.clientWidth); if (w && w !== width) { width = w; draw(w); } });
@@ -281,7 +301,7 @@ function observe(node, draw) {
 }
 function marketMap(market) {
   const box = h('div', { class: 'map', role: 'group', 'aria-label': 'نقشه‌ی بازار؛ اندازه‌ی هر خانه وزن سهم و رنگ آن تغییر قیمت است' });
-  const legend = h('div', { class: 'map-legend', 'aria-hidden': 'true' });
+  const legend = h('div', { class: 'map-legend', 'aria-hidden': 'true' }), crumb = h('div', { class: 'map-crumb' });
   let width = 0;
   const draw = (w) => {
     width = w || width; if (!width) return;
@@ -290,21 +310,28 @@ function marketMap(market) {
     const groups = new Map();
     for (const r of rows) { if (!groups.has(r.sector)) groups.set(r.sector, []); groups.get(r.sector).push(r); }
     const all = [...groups].map(([sector, items]) => ({ sector, items, size: items.reduce((s, r) => s + r[mapSize], 0) })).sort((a, b) => b.size - a.size);
-    const sectors = all.slice(0, phone ? 7 : 16);
-    const nodes = [];
+    const inside = phone && all.find((g) => g.sector === mapSector), nodes = [];
+    let sectors = inside ? [inside] : all.slice(0, phone ? 7 : 16);
+    // On a phone every target is at least a fingertip wide: drop the smallest until that holds.
+    const roomy = (list, w, t) => { while (list.length > 1 && squarify(list, 0, 0, w, t).some((x) => Math.min(x.w, x.t) < 44)) list = list.slice(0, -1); return list; };
+    if (phone && !inside) sectors = roomy(sectors, width, height);
     for (const g of squarify(sectors, 0, 0, width, height)) {
       const bar = g.w > 58 && g.t > 48 ? 19 : 0;
-      nodes.push(h('a', { class: 'map-sector', href: `#/screen?sector=${encodeURIComponent(g.sector)}`, title: g.sector, tabindex: bar ? null : -1, style: { left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.t}px` } }, bar ? h('span', null, g.sector) : ''));
-      const kept = g.items.slice(0, phone ? 9 : 14);
+      const at = { left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.t}px` };
+      if (phone) nodes.push(h('div', { class: 'map-sector', style: at }, bar ? h('span', null, g.sector) : ''));
+      else nodes.push(h('a', { class: 'map-sector', href: `#/screen?sector=${encodeURIComponent(g.sector)}`, title: g.sector, tabindex: bar ? null : -1, style: at }, bar ? h('span', null, g.sector) : ''));
+      const top = g.items.slice(0, inside ? 24 : phone ? 9 : 14), kept = inside ? roomy(top.map((i) => ({ row: i, size: i[mapSize] })), g.w - 2, g.t - bar - 1).map((x) => x.row) : top;
       for (const r of squarify(kept.map((i) => ({ row: i, size: i[mapSize] })), g.x + 1, g.y + bar, g.w - 2, g.t - bar - 1)) {
         const change = r.row[mapPeriod], size = Math.max(9, Math.min(34, Math.min(r.w / (r.row.symbol.length * 0.72), r.t / 2.7)));
         const words = r.w > 26 && r.t > 17 && size >= 10;
-        nodes.push(h('a', { class: 'map-tile', href: link(r.row.symbol), tabindex: words ? null : -1, title: `${r.row.symbol}، ${r.row.name}، ${pct(change) ?? 'نامشخص'}`, 'aria-label': `${r.row.symbol} ${pct(change) ?? ''}`,
+        nodes.push(h(phone && !inside ? 'span' : 'a', { class: 'map-tile', href: phone && !inside ? null : link(r.row.symbol), tabindex: words ? null : -1, title: `${r.row.symbol}، ${r.row.name}، ${pct(change) ?? 'نامشخص'}`, 'aria-label': `${r.row.symbol} ${pct(change) ?? ''}`,
           style: { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.t}px`, background: heat(change, full), fontSize: `${size}px` } },
         words ? h('b', null, r.row.symbol) : null, words && r.t > size * 2.6 && r.w > 40 ? h('bdi', { dir: 'ltr' }, pct(change, 1) ?? '') : null));
       }
+      if (phone && !inside) nodes.push(h('button', { type: 'button', class: 'map-open', 'aria-label': `باز کردن صنعت ${g.sector}`, style: at, on: { click: () => { mapSector = g.sector; draw(); } } }));
     }
     box.style.height = `${height}px`; fill(box, ...nodes);
+    fill(crumb, phone ? (inside ? [h('button', { type: 'button', class: 'text-btn', on: { click: () => { mapSector = null; draw(); } } }, 'همه‌ی صنعت‌ها'), h('b', null, inside.sector), h('a', { class: 'text-btn', href: `#/screen?sector=${encodeURIComponent(inside.sector)}` }, 'فهرست')] : h('span', null, 'برای دیدن سهم‌ها، روی یک صنعت بزن.')) : null);
     fill(legend, n(`−${full * 100}%`), ...['down-3', 'down-2', 'down-1', 'flat', 'up-1', 'up-2', 'up-3'].map((c) => h('i', { style: { background: `var(--map-${c})` } })), n(`+${full * 100}%`));
   };
   const controls = h('div', { class: 'map-tools' });
@@ -312,7 +339,7 @@ function marketMap(market) {
     segment('بازه‌ی تغییر', Object.fromEntries(Object.entries(PERIOD).map(([k, x]) => [k, x[0]])), mapPeriod, (k) => { mapPeriod = k; tools(); draw(); }),
     segment('اندازه‌ی خانه‌ها', { cap: 'ارزش بازار', val: 'معاملات' }, mapSize, (k) => { mapSize = k; tools(); draw(); }), legend);
   tools(); observe(box, draw);
-  return h('div', { class: 'map-wrap' }, controls, box);
+  return h('div', { class: 'map-wrap' }, controls, crumb, box);
 }
 
 // ---- Rows: a table on wide screens, a list on phones ------------------------------------------------------
@@ -446,30 +473,43 @@ async function watch() {
 
 // ---- Dossier ------------------------------------------------------------------------------------------
 let chartKind = 'line', chartDays = 365;
+const extra = load('v4i-indicators', { m20: false, m50: false, rsi: false });
+const average = (values, size) => values.map((_, i) => (i + 1 < size ? null : values.slice(i + 1 - size, i + 1).reduce((a, b) => a + b, 0) / size));
+function strength(values, size = 14) { // Wilder's RSI
+  let up = 0, down = 0;
+  return values.map((x, i) => { if (!i) return null; const d = x - values[i - 1], g = Math.max(d, 0), l = Math.max(-d, 0);
+    if (i <= size) { up += g / size; down += l / size; if (i < size) return null; } else { up = (up * (size - 1) + g) / size; down = (down * (size - 1) + l) / size; }
+    return down === 0 ? (up === 0 ? 50 : 100) : 100 - 100 / (1 + up / down); });
+}
 function priceChart(points) {
   const box = h('div', { class: 'chart' }), info = h('p', { class: 'chart-info', role: 'status' }), tools = h('div', { class: 'chart-tools' });
   const age = (d) => (Date.parse(points.at(-1).d) - Date.parse(d)) / 864e5;
   const spans = Object.fromEntries([['31', '1 ماه'], ['92', '3 ماه'], ['183', '6 ماه'], ['365', '1 سال']].filter(([d], i, a) => i === 0 || age(points[0].d) > Number(a[i - 1][0])));
-  const candles = points.filter((p) => p.o && p.h && p.l).length > points.length / 2;
+  const candles = points.filter((p) => p.o && p.h && p.l).length > points.length / 2, closes = points.map((p) => +p.c);
+  const lines = { m20: average(closes, 20), m50: average(closes, 50), rsi: strength(closes) }, where = new Map(points.map((p, i) => [p.d, i]));
+  const NAMES = { m20: 'میانگین 20', m50: 'میانگین 50', rsi: 'RSI' }, can = Object.keys(NAMES).filter((k) => lines[k].filter((x) => x != null).length > 1);
   let width = 0;
   const draw = (w) => {
     width = w || width; if (!width) return;
-    const height = width < 520 ? 270 : 340, recent = points.filter((p) => age(p.d) <= chartDays), data = (recent.length > 1 ? recent : points.slice(-2)).map((p) => ({ d: p.d, c: +p.c, o: +(p.o ?? p.c), h: +(p.h ?? p.c), l: +(p.l ?? p.c), v: +(p.v ?? 0) }));
-    const candle = chartKind === 'candle' && candles, right = 58, plot = width - right, volume = 46, floor = height - volume - 24;
+    const rsi = extra.rsi && can.includes('rsi') ? 74 : 0, height = (width < 520 ? 270 : 340) + rsi, recent = points.filter((p) => age(p.d) <= chartDays), data = (recent.length > 1 ? recent : points.slice(-2)).map((p) => ({ d: p.d, c: +p.c, o: +(p.o ?? p.c), h: +(p.h ?? p.c), l: +(p.l ?? p.c), v: +(p.v ?? 0) }));
+    const candle = chartKind === 'candle' && candles, right = 58, plot = width - right, volume = 46, base = height - rsi, floor = base - volume - 24;
     const lo = Math.min(...data.map((p) => (candle ? p.l : p.c))), hi = Math.max(...data.map((p) => (candle ? p.h : p.c))), pad = (hi - lo) * 0.06 || hi * 0.02;
     const y = (x) => 8 + (1 - (x - lo + pad) / (hi - lo + 2 * pad)) * (floor - 8), step = plot / data.length, x = (i) => step * (i + 0.5), top = Math.max(...data.map((p) => p.v)) || 1;
     const trend = tone(data.at(-1).c - data[0].c), marks = [];
     const ticks = 4; for (let i = 0; i <= ticks; i++) { const value = lo + ((hi - lo) * i) / ticks; marks.push(v('line', { class: 'rule', x1: 0, x2: plot, y1: y(value), y2: y(value) }), v('text', { x: plot + 8, y: y(value) + 4 }, price(value))); }
     const wide = Math.min(4, Math.max(2, Math.floor(plot / 120)));
-    for (let i = 0; i < wide; i++) { const at = Math.round((i * (data.length - 1)) / (wide - 1)); marks.push(v('text', { x: x(at), y: height - 5, 'text-anchor': i === 0 ? 'end' : i === wide - 1 ? 'start' : 'middle', direction: 'rtl', class: 'when' }, day(data[at].d, Date.parse(data.at(-1).d) - Date.parse(data[0].d) > 1.6e10 ? 'month' : 'long'))); }
-    data.forEach((p, i) => { if (p.v) marks.push(v('rect', { class: `vol ${tone(p.c - (data[i - 1]?.c ?? p.o))}`, x: x(i) - Math.max(0.5, step * 0.35), width: Math.max(1, step * 0.7), y: height - 22 - (p.v / top) * volume, height: (p.v / top) * volume })); });
+    for (let i = 0; i < wide; i++) { const at = Math.round((i * (data.length - 1)) / (wide - 1)); marks.push(v('text', { x: x(at), y: base - 5, 'text-anchor': i === 0 ? 'end' : i === wide - 1 ? 'start' : 'middle', direction: 'rtl', class: 'when' }, day(data[at].d, Date.parse(data.at(-1).d) - Date.parse(data[0].d) > 1.6e10 ? 'month' : 'long'))); }
+    data.forEach((p, i) => { if (p.v) marks.push(v('rect', { class: `vol ${tone(p.c - (data[i - 1]?.c ?? p.o))}`, x: x(i) - Math.max(0.5, step * 0.35), width: Math.max(1, step * 0.7), y: base - 22 - (p.v / top) * volume, height: (p.v / top) * volume })); });
     if (candle) data.forEach((p, i) => { const c = tone(p.c - p.o) === 'flat' ? 'up' : tone(p.c - p.o); marks.push(v('line', { class: `wick ${c}`, x1: x(i), x2: x(i), y1: y(p.h), y2: y(p.l) }), v('rect', { class: `body ${c}`, x: x(i) - Math.max(0.6, step * 0.34), width: Math.max(1.2, step * 0.68), y: Math.min(y(p.o), y(p.c)), height: Math.max(1, Math.abs(y(p.o) - y(p.c))) })); });
     else { const path = data.map((p, i) => `${x(i).toFixed(1)},${y(p.c).toFixed(1)}`).join(' '); marks.push(v('polygon', { class: `area ${trend}`, points: `${x(0)},${floor} ${path} ${x(data.length - 1)},${floor}` }), v('polyline', { class: `path ${trend}`, points: path })); }
-    const cross = v('g', { class: 'cross', visibility: 'hidden' }, v('line', { y1: 0, y2: height - 22 }), v('circle', { r: 4 }));
+    const trace = (k, at) => data.map((p, i) => [i, lines[k][where.get(p.d)]]).filter(([, value]) => value != null).map(([i, value]) => `${x(i).toFixed(1)},${at(value).toFixed(1)}`).join(' ');
+    for (const k of ['m20', 'm50']) if (extra[k] && can.includes(k)) marks.push(v('g', { class: 'clip' }, v('polyline', { class: `path ${k}`, points: trace(k, (value) => Math.min(floor, Math.max(0, y(value)))) })));
+    if (rsi) { const z = (value) => base + 8 + (1 - value / 100) * (rsi - 14); marks.push([30, 70].flatMap((value) => [v('line', { class: 'rule dash', x1: 0, x2: plot, y1: z(value), y2: z(value) }), v('text', { x: plot + 8, y: z(value) + 4 }, String(value))]), v('text', { x: 4, y: base + 14 }, 'RSI 14'), v('polyline', { class: 'path rsi', points: trace('rsi', z) })); }
+    const cross = v('g', { class: 'cross', visibility: 'hidden' }, v('line', { y1: 0, y2: base - 22 }), v('circle', { r: 4 }));
     const svg = v('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `نمودار قیمت ${data.length} روز، تغییر ${pct(data.at(-1).c / data[0].c - 1)}` }, marks, cross);
     const say = (i) => { const p = data[i], from = i == null ? data[0] : data[i - 1];
       if (i == null) fill(info, h('span', null, `${data.length} روز، از ${day(data[0].d, 'full')}`), move(data.at(-1).c / from.c - 1), h('span', null, 'کمترین ', n(price(lo))), h('span', null, 'بیشترین ', n(price(hi))));
-      else fill(info, h('span', null, day(p.d, 'full')), n(price(p.c), 'strong'), from ? move(p.c / from.c - 1) : '', p.v ? h('span', null, 'حجم ', q(count(p.v))) : ''); };
+      else fill(info, h('span', null, day(p.d, 'full')), n(price(p.c), 'strong'), from ? move(p.c / from.c - 1) : '', p.v ? h('span', null, 'حجم ', q(count(p.v))) : '', can.filter((k) => extra[k]).map((k) => { const value = lines[k][where.get(p.d)]; return value == null ? null : h('span', null, `${NAMES[k]} `, n(k === 'rsi' ? N0.format(value) : price(value))); })); };
     const at = (e) => { const i = Math.max(0, Math.min(data.length - 1, Math.floor((e.clientX - svg.getBoundingClientRect().left) / step))); cross.setAttribute('visibility', 'visible');
       cross.firstChild.setAttribute('x1', x(i)); cross.firstChild.setAttribute('x2', x(i)); cross.lastChild.setAttribute('cx', x(i)); cross.lastChild.setAttribute('cy', y(data[i].c)); say(i); };
     svg.addEventListener('pointermove', at); svg.addEventListener('pointerdown', at); svg.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); say(null); });
@@ -479,7 +519,8 @@ function priceChart(points) {
   };
   if (points.length < 2) return h('p', { class: 'lead' }, 'برای نمودار دست‌کم دو روز معامله لازم است.');
   observe(box, draw);
-  return h('div', null, h('div', { class: 'chart-head' }, info, tools), box);
+  const toggles = can.length ? h('div', { class: 'indicators', role: 'group', 'aria-label': 'اندیکاتورها' }, can.map((k) => h('button', { type: 'button', class: k, 'aria-pressed': String(!!extra[k]), on: { click: (e) => { extra[k] = !extra[k]; save('v4i-indicators', extra); e.currentTarget.setAttribute('aria-pressed', String(extra[k])); draw(); } } }, h('i', { 'aria-hidden': 'true' }), NAMES[k]))) : null;
+  return h('div', null, h('div', { class: 'chart-head' }, info, tools), box, toggles);
 }
 function flowChart(days) {
   const peak = Math.max(...days.map((d) => Math.abs(d.n))) || 1;
@@ -496,7 +537,7 @@ function notice(a, withSymbol) {
 const facts = (pairs) => h('dl', { class: 'facts' }, pairs.filter(([, x]) => x != null && x !== '' && x !== false).map(([k, x, note]) => h('div', null, h('dt', null, k), h('dd', null, x instanceof Node ? x : q(x), note ? h('small', null, note) : null))));
 
 async function dossier(symbol) {
-  const [market, d] = await Promise.all([getMarket(), getDossier(symbol)]);
+  const [market, d, gold, chainsOf] = await Promise.all([getMarket(), getDossier(symbol), getMeta().then((m) => (STATIC && m.markets ? getMore('gold') : null)).catch(() => null), getMeta().then((m) => (STATIC && m.markets ? getMore('options') : null)).catch(() => null)]);
   if (!d) { fill(view, h('div', { class: 'wrap' }, empty(`نمادی با نام «${symbol}» پیدا نشد`, 'شاید املای دیگری دارد. در جست‌وجو بخشی از نام شرکت را بنویس.', h('button', { type: 'button', class: 'btn main', 'data-open': 'search' }, icon('search'), 'جست‌وجو')))); return; }
   const id = d.identity, sym = clean(id.symbol), r = market.by.get(sym) || {}, s = d.score, quote = d.quote || {}, stock = (r.instrument_type || 'stock') === 'stock';
   const now = num(d.prices?.last?.close), diff = r.change_1d != null && now ? now - now / (1 + r.change_1d) : null, lo = num(quote.low_1y), hi = num(quote.high_1y);
@@ -505,6 +546,7 @@ async function dossier(symbol) {
   document.title = `${sym} | V4 Invest`;
   const alerts = (d.codal || []).filter((a) => ['افزایش سرمایه', 'توقف نماد'].includes(tagOf(a))).slice(0, 1);
 
+  const worth = gold?.nav?.[norm(sym)], chain = chainsOf?.rows.find((x) => norm(x.base) === norm(sym));
   let scorePanel = null;
   if (s && stock) {
     const known = DIMS.filter(([k]) => s.dimensions[k].score != null), missing = DIMS.filter(([k]) => s.dimensions[k].score == null), words = s.reasons.map(reason).filter(Boolean);
@@ -531,12 +573,13 @@ async function dossier(symbol) {
     h('div', { class: 'd-grid' },
       h('div', { class: 'd-main' }, h('section', { class: 'panel chart-panel' }, h('h2', { class: 'sr' }, 'نمودار قیمت'), priceChart(d.chart || []),
         lo && hi > lo && now ? h('div', { class: 'range' }, h('div', { class: 'range-bar' }, h('i', { style: { left: `${Math.min(100, Math.max(0, ((now - lo) / (hi - lo)) * 100))}%` } })), h('p', null, h('span', null, 'سقف سال ', n(price(hi))), h('span', null, 'کف سال ', n(price(lo))))) : null),
+      worth ? panel('ارزش خالص دارایی (NAV)', facts([['NAV ابطال', price(worth.nav), `${day(worth.day)}، ساعت ${worth.time}`], ['قیمت همان لحظه', price(worth.price)], ['حباب', bubbleBar(worth.bubble), 'قیمت نسبت به NAV ابطال']]), worth.history.length > 2 ? lineChart([{ name: 'حباب', cls: 'main', points: worth.history }], { format: (x) => pct(x, 1), height: 180, label: 'روند حباب' }) : null) : null,
       panel('اعداد کلیدی', facts([['ارزش بازار', big(r.cap ?? num(quote.market_value), true)], ['ارزش معاملات روز', big(r.val, true)], ['حجم روز', count(r.volume)], ['P/E', dec(r.pe), r.sector_pe ? `میانه‌ی صنعت ${dec(r.sector_pe)}` : null], ['سود هر سهم (EPS)', stock && price(fact('eps') ?? num(quote.reported_eps))],
         ['P/S', dec(quote.price_to_sales)], ['سهام شناور', num(quote.free_float_pct) ? `${dec(quote.free_float_pct)}%` : null], ['تعداد سهام', count(quote.shares)], ['هفته', r.change_7d == null ? null : move(r.change_7d)], ['ماه', r.change_30d == null ? null : move(r.change_30d)],
         ...['revenue', 'net_income', 'total_equity', 'operating_cash_flow'].map((k) => [FACT[k], big(fact(k), true)]), ['سود نقدی هر سهم', price(fact('dps'))]])),
       flow.length ? panel('پول حقیقی', facts([['قدرت خریدار در روز', r.buyer_power == null ? null : n(N2.format(r.buyer_power), r.buyer_power >= 1 ? 'up' : 'down'), 'سرانه‌ی خرید به سرانه‌ی فروش'], ['خالص خرید روز', r.net == null ? null : q(big(r.net, true), tone(r.net)), 'تقریبی، با قیمت پایانی']]), flow.length > 2 ? [flowChart(flow), h('p', { class: 'dim small axis' }, h('span', null, day(flow.at(-1).d)), h('span', null, `خالص خرید حقیقی، ${flow.length} روز`), h('span', null, day(flow[0].d)))] : null) : null,
       codal.length ? panel('اطلاعیه‌های کدال', h('ul', { class: 'feed' }, codal.slice(0, 8).map((a) => notice(a)))) : null,
-      options.length ? panel('اختیار معامله', h('div', { class: 'table-box' }, h('table', { class: 'mini' }, h('thead', null, h('tr', null, ['قرارداد', 'نوع', 'قیمت اعمال', 'روز تا سررسید', 'قیمت', 'موقعیت باز'].map((t, i) => h('th', { class: i > 1 ? 'num' : '' }, t)))), h('tbody', null, options.slice(0, 12).map((o) => h('tr', null, h('td', null, clean(o.l18)), h('td', null, o.type === 'call' ? 'خرید' : 'فروش'), [price(o.price_strike), int(o.day_remain), price(o.pc), int(o.interest_open)].map((x) => h('td', { class: 'num' }, n(x))))))))) : null,
+      options.length ? panel('اختیار معامله', chain ? h('p', null, h('a', { class: 'text-btn', href: `#/options/${encodeURIComponent(sym)}` }, `زنجیره‌ی کامل، ${chain.calls + chain.puts} قرارداد`)) : null, h('div', { class: 'table-box' }, h('table', { class: 'mini' }, h('thead', null, h('tr', null, ['قرارداد', 'نوع', 'قیمت اعمال', 'روز تا سررسید', 'قیمت', 'موقعیت باز'].map((t, i) => h('th', { class: i > 1 ? 'num' : '' }, t)))), h('tbody', null, options.slice(0, 12).map((o) => h('tr', null, h('td', null, clean(o.l18)), h('td', null, o.type === 'call' ? 'خرید' : 'فروش'), [price(o.price_strike), int(o.day_remain), price(o.pc), int(o.interest_open)].map((x) => h('td', { class: 'num' }, n(x))))))))) : null,
       physical.length ? panel('فروش در بورس کالا', h('div', { class: 'table-box' }, h('table', { class: 'mini' }, h('thead', null, h('tr', null, h('th', null, 'کالا'), h('th', { class: 'num' }, 'حجم'), h('th', { class: 'num' }, 'ارزش'))), h('tbody', null, physical.map((p) => h('tr', null, h('td', null, clean(p.l30)), h('td', { class: 'num' }, q(`${int(p.volume_contract) ?? '–'} ${clean(p.unit)}`)), h('td', { class: 'num' }, q(big(num(p.tval) == null ? null : p.tval * 1000))))))))) : null),
       h('div', { class: 'd-side' }, scorePanel || (stock ? null : h('section', { class: 'panel' }, h('h2', null, 'چرا امتیاز ندارد؟'), h('p', null, 'امتیاز V4 برای سهام شرکت‌ها ساخته شده است. سنجیدن صندوق، اوراق یا حق تقدم با همان معیارها گمراه‌کننده است.'))),
         peers.length ? panel('هم‌صنعتی‌ها', h('ul', { class: 'peers' }, peers.map((x) => h('li', null, h('a', { href: link(x.symbol) }, h('span', { class: 'who' }, h('b', null, x.symbol), h('span', null, x.pe ? n(`P/E ${dec(x.pe)}`) : x.name)), print(x.dims), move(x.change_1d)))))) : null,
@@ -558,24 +601,7 @@ async function compare(params) {
       h('tbody', null, LINES.map(([label, show, get]) => { const top = best(get); return h('tr', null, h('th', { scope: 'row' }, label), rows.map((r, i) => h('td', { class: i === top ? 'best' : '' }, show(r)))); })))) : empty('هنوز نمادی انتخاب نشده', 'دو نماد هم‌صنعت را کنار هم بگذار تا تفاوتشان روشن شود.', add)));
 }
 
-// ---- Commodities, Codal, track record, about --------------------------------------------------------------
-async function marketsPage() {
-  const w = await getMarkets();
-  const change = (x) => move(num(x) == null ? null : x / 100), who = (a, b) => h('span', { class: 'who' }, h('b', null, clean(a)), h('span', null, clean(b)));
-  const table = (heads, rows) => (rows.length ? h('div', { class: 'table-box' }, h('table', { class: 'mini' }, h('thead', null, h('tr', null, heads.map((t, i) => h('th', { class: i ? 'num' : '' }, t)))), h('tbody', null, rows.map((r) => h('tr', null, r.map((c, i) => h('td', { class: i ? 'num' : '' }, c))))))) : h('p', { class: 'lead' }, 'برای این بخش هنوز داده‌ای جمع نشده است.'));
-  const TABS = { gold: 'طلا و گواهی', funds: 'صندوق کالایی', world: 'جهانی', futures: 'آتی', options: 'اختیار سهام', physical: 'بازار فیزیکی', indices: 'شاخص‌ها' };
-  const BODY = {
-    world: () => (w.commodity?.groups || []).filter((g) => g.items.length).map((g) => h('div', null, h('h3', null, g.name), table(['کالا', 'قیمت (دلار)', 'تغییر'], g.items.map((x) => [clean(x.name), n(num(x.price) == null ? null : N2.format(x.price)), change(x.change_percent)])))),
-    gold: () => table(['کالا', 'قیمت', 'تغییر', 'ارزش معاملات'], (w.ime_certificate?.rows || []).map((x) => [who(x.commodity, x.contract_description), n(price(x.pl)), change(x.plp), q(big(num(x.tval) == null ? null : x.tval * 1000))])),
-    funds: () => table(['صندوق', 'قیمت', 'تغییر', 'ارزش معاملات'], (w.ime_fund?.rows || []).slice(0, 50).map((x) => [h('a', { class: 'who', href: link(clean(x.l18)) }, h('b', null, clean(x.l18)), h('span', null, clean(x.l30))), n(price(x.pc)), change(x.pcp), q(big(x.tval))])),
-    futures: () => table(['قرارداد', 'قیمت', 'تغییر', 'موقعیت باز'], (w.ime_futures?.rows || []).map((x) => [clean(x.contract_description), n(price(x.pl)), change(x.plp), n(int(x.interest_open))])),
-    options: () => table(['دارایی پایه', 'اختیار خرید', 'اختیار فروش', 'ارزش معاملات'], (w.option?.rows || []).map((x) => [h('a', { href: link(clean(x.base)) }, h('b', null, clean(x.base))), n(int(x.calls)), n(int(x.puts)), q(big(x.value))])),
-    physical: () => table(['کالا', 'عرضه', 'تقاضا', 'ارزش'], (w.ime_physical?.rows || []).map((x) => [who(x.l30, x.producer), n(int(x.volume_offer)), n(int(x.demand)), q(big(num(x.tval) == null ? null : x.tval * 1000))])),
-    indices: () => table(['شاخص', 'مقدار', 'تغییر'], (w.indices?.selected || []).map((x) => [clean(x.name), n(int(x.index)), change(x.index_change_percent)])) };
-  let tab = 'gold'; const out = h('div', { class: 'panel' }), chips = h('div', { class: 'chips scroll' });
-  const draw = () => { fill(chips, ...Object.entries(TABS).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === tab), on: { click: () => { tab = k; draw(); } } }, t))); fill(out, ...[BODY[tab]()].flat()); };
-  draw(); fill(view, h('div', { class: 'wrap' }, pageHead('کالا و جهان', 'بورس کالای ایران، اختیار معامله و قیمت‌های جهانی.'), chips, out));
-}
+// ---- Codal, track record, about --------------------------------------------------------------
 async function codalPage() {
   const w = await getMarkets(), all = w.codal?.rows || []; let tag = '', text = '', shown = 30;
   const tags = [...new Set(CODAL_TAGS.map((x) => x[1]))].filter((t) => all.some((a) => tagOf(a) === t)), chips = h('div', { class: 'chips scroll' }), out = h('ul', { class: 'feed panel' });
@@ -603,15 +629,16 @@ async function aboutPage() {
 
 // ---- Search palette -----------------------------------------------------------------------------------
 let kind = 'all', results = [], cursor = -1, turn = 0, choose = null;
-const KINDS = { all: 'همه', stock: 'سهام', fund: 'صندوق', sector: 'صنعت' };
+const KINDS = { all: 'همه', stock: 'سهام', fund: 'صندوق', more: 'طلا، اوراق، اختیار', sector: 'صنعت' };
 function openSearch(onPick) {
   choose = typeof onPick === 'function' ? onPick : null; kind = 'all'; $('q').value = '';
   document.querySelectorAll('dialog[open]').forEach((x) => x.close());
   $('search').showModal(); $('q').focus(); runSearch();
 }
 async function runSearch() {
-  const mine = ++turn, text = $('q').value.trim();
-  fill($('q-kind'), ...Object.entries(KINDS).filter(([k]) => !(choose && k === 'sector')).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === kind), on: { click: () => { kind = k; runSearch(); $('q').focus(); } } }, t)));
+  const mine = ++turn, text = $('q').value.trim(), live = STATIC && (await getMeta().catch(() => ({}))).markets;
+  if (mine !== turn) return;
+  fill($('q-kind'), ...Object.entries(KINDS).filter(([k]) => !(choose && (k === 'sector' || k === 'more')) && !(k === 'more' && !live)).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === kind), on: { click: () => { kind = k; runSearch(); $('q').focus(); } } }, t)));
   let market, groups = [];
   try {
     market = await getMarket();
@@ -620,21 +647,25 @@ async function runSearch() {
     if (!text) {
       const recent = load('v4i-recent', []).map((s) => market.by.get(s)).filter(ok);
       if (kind === 'sector') groups = [['صنعت‌ها', sectorHits(() => true)]];
+      else if (kind === 'more') { const more = await getMore('more'); groups = [['طلا و ارز', more.filter((x) => x.u.startsWith('#/markets/gold'))], ['بخش‌ها', SITE.slice(1, 5)], ['زنجیره‌های اختیار پرمعامله', more.filter((x) => x.g === 'زنجیره‌ی اختیار').slice(0, 5)]]; }
       else groups = [['دیده‌شده‌های اخیر', recent.slice(0, 5)], ['واچ‌لیست', lists.current().items.map((s) => market.by.get(s)).filter(ok).slice(0, 5)], ['پرمعامله‌ها', sortRows(market.rows.filter((r) => ok(r) && r.fund_type !== 'fixed_income' && (kind !== 'all' || r.instrument_type === 'stock')), 'val', -1).slice(0, 7)]];
     } else {
-      const found = kind === 'sector' ? [] : await find(text);
-      const symbols = found.map((x) => market.by.get(x.symbol) || (kind === 'all' ? x : null)).filter((r) => r && (kind === 'all' || r.instrument_type === kind)).slice(0, 12);
+      const found = kind === 'sector' || kind === 'more' ? [] : await find(text);
+      const more = choose || (kind !== 'all' && kind !== 'more') ? [] : (await findMore(text)).slice(0, kind === 'more' ? 40 : 6);
+      const symbols = found.map((x) => market.by.get(x.symbol) || (kind === 'all' ? x : null)).filter((r) => r && (kind === 'all' || r.instrument_type === kind)).slice(0, more.length ? 6 : 12);
       const sectors = choose || (kind !== 'all' && kind !== 'sector') ? [] : sectorHits((s) => norm(s).includes(norm(text))).slice(0, kind === 'sector' ? 20 : 3);
-      groups = [['نمادها', symbols], ['صنعت‌ها', sectors]];
+      groups = [['نمادها', symbols], ['بازارهای دیگر', more], ['صنعت‌ها', sectors]];
+      if (more.length && more[0].rank > Math.min(found[0]?.score ?? 0, 97)) groups.unshift(groups.splice(1, 1)[0]);
     }
   } catch { if (mine === turn) fill($('hits'), h('p', { class: 'palette-empty' }, 'داده‌ها بارگذاری نشد. اتصال اینترنت را بررسی کن و دوباره بنویس.')); return; }
   if (mine !== turn) return;
   results = []; cursor = -1;
   const row = (r) => { const i = results.push(r) - 1;
-    return h('div', { class: 'hit', id: `hit-${i}`, role: 'option', 'aria-selected': 'false', on: { click: () => pick(i), pointermove: () => mark(i, false) } }, r.size != null ? [h('span', { class: 'who' }, h('b', null, r.sector), h('span', null, 'صنعت')), h('span', { class: 'dim small' }, n(r.size), ' سهم')]
+    return h('div', { class: 'hit', id: `hit-${i}`, role: 'option', 'aria-selected': 'false', on: { click: () => pick(i), pointermove: () => mark(i, false) } }, r.u ? [h('span', { class: 'who' }, h('b', null, r.t), h('span', null, r.g)), h('span', { class: 'end' }, r.p ? n(r.usd ? `${N2.format(r.p)} $` : price(r.p), 'strong') : null, r.c != null ? move(r.c) : null)]
+      : r.size != null ? [h('span', { class: 'who' }, h('b', null, r.sector), h('span', null, 'صنعت')), h('span', { class: 'dim small' }, n(r.size), ' سهم')]
       : [h('span', { class: 'who' }, h('b', null, r.symbol), h('span', null, r.name)), r.instrument_type && r.instrument_type !== 'stock' ? h('span', { class: 'tag' }, KIND[r.instrument_type]) : null, h('span', { class: 'end' }, r.price ? n(price(r.price), 'strong') : null, r.price ? move(r.change_1d) : null)]); };
   fill($('hits'), ...groups.filter((g) => g[1].length).map(([title, items]) => h('div', { role: 'group', 'aria-label': title }, h('p', { class: 'hit-title' }, title), items.map(row))));
-  if (!results.length) fill($('hits'), h('p', { class: 'palette-empty' }, text ? `چیزی برای «${text}» پیدا نشد. بخشی از نام شرکت را امتحان کن.` : 'هنوز چیزی اینجا نیست.'));
+  if (!results.length) fill($('hits'), h('p', { class: 'palette-empty' }, text ? `چیزی برای «${text}» پیدا نشد. بخشی از نام را امتحان کن یا دسته‌ی «همه» را بزن.` : 'هنوز چیزی اینجا نیست.'));
   else if (text) mark(0);
   $('hits').scrollTop = 0;
 }
@@ -644,7 +675,8 @@ function mark(i, scroll = true) {
 }
 function pick(i) {
   const r = results[i]; if (!r) return; $('search').close();
-  if (r.size != null) location.hash = `#/screen?sector=${encodeURIComponent(r.sector)}`;
+  if (r.u) location.hash = r.u;
+  else if (r.size != null) location.hash = `#/screen?sector=${encodeURIComponent(r.sector)}`;
   else if (choose) choose(r.symbol); else location.hash = link(r.symbol);
 }
 let typing;
@@ -658,7 +690,7 @@ $('q').addEventListener('keydown', (e) => {
 // ---- Shell --------------------------------------------------------------------------------------------
 function openMore() {
   const live = !document.querySelector('.nav [data-live]').hidden;
-  fill($('more'), sheetHead('بیشتر'), h('nav', { class: 'more-links' }, [...(live ? [['#/markets', 'کالا و جهان'], ['#/codal', 'کدال'], ['#/track', 'کارنامه‌ی امتیازها']] : []), ['#/compare', 'مقایسه‌ی نمادها'], ['#/about', 'داده‌ها و امتیاز']].map(([to, t]) => h('a', { href: to }, t))),
+  fill($('more'), sheetHead('بیشتر'), h('nav', { class: 'more-links' }, [...(live ? [['#/markets', 'طلا، صندوق، اوراق و اختیار'], ['#/calendar', 'تقویم بازار'], ['#/codal', 'کدال'], ['#/track', 'کارنامه‌ی امتیازها']] : []), ['#/compare', 'مقایسه‌ی نمادها'], ['#/about', 'داده‌ها و امتیاز']].map(([to, t]) => h('a', { href: to }, t))),
     h('div', { class: 'more-set' }, h('span', null, 'واحد پول'), segment('واحد پول', { toman: 'تومان', rial: 'ریال' }, unit, (k) => { setUnit(k); openMore(); })),
     h('div', { class: 'more-set' }, h('span', null, 'ظاهر'), segment('ظاهر', { auto: 'خودکار', light: 'روشن', dark: 'تاریک' }, document.documentElement.dataset.theme || 'auto', (k) => { setTheme(k); openMore(); })));
   if (!$('more').open) $('more').showModal();
@@ -679,17 +711,17 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if ((e.key === '/' || (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey))) && !e.target.closest('input,select,textarea') && !$('search').open) { e.preventDefault(); openSearch(); } });
 
-const PAGES = { '': ['home', 'بازار', home], screen: ['screen', 'غربالگر', screen], watch: ['watch', 'واچ‌لیست', watch], compare: ['', 'مقایسه', compare], markets: ['markets', 'کالا و جهان', marketsPage], codal: ['codal', 'کدال', codalPage], track: ['track', 'کارنامه', trackPage], about: ['', 'داده‌ها و امتیاز', aboutPage] };
+const PAGES = { '': ['home', 'نقشه‌ی بازار', home], screen: ['screen', 'غربالگر', screen], watch: ['watch', 'واچ‌لیست', watch], compare: ['', 'مقایسه', compare], markets: ['markets', 'بازارها', marketsPage], options: ['markets', 'اختیار معامله', (params, base) => (base ? optionPage(base, params) : marketsPage(params, 'options'))], calendar: ['calendar', 'تقویم بازار', calendarPage], codal: ['codal', 'کدال', codalPage], track: ['track', 'کارنامه', trackPage], about: ['', 'داده‌ها و امتیاز', aboutPage] };
 let trip = 0;
 async function route(same = false) {
-  const mine = ++trip, at = window.scrollY, [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?'), [name, arg] = path.split('/');
-  let symbol = null; if (name === 's' && arg) { try { symbol = decodeURIComponent(arg); } catch { symbol = arg; } }
+  const mine = ++trip, at = window.scrollY, [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?'), [name, arg, item] = path.split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  const symbol = name === 's' && arg ? arg : null;
   const [nav, title, page] = symbol ? ['', symbol, () => dossier(clean(symbol))] : PAGES[name] || PAGES[''];
   observers.forEach((o) => o.disconnect()); observers = [];
   document.querySelectorAll('[data-nav]').forEach((a) => (a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   document.body.classList.toggle('on-hero', nav === 'home'); document.title = `${title} | V4 Invest`;
   if (same !== true) { fill(view, busy('در حال آوردن داده‌ها')); window.scrollTo(0, 0); }
-  try { await page(new URLSearchParams(query)); if (mine !== trip) { route(true); return; } if (symbol) { const s = clean(symbol); save('v4i-recent', [s, ...load('v4i-recent', []).filter((x) => x !== s)].slice(0, 8)); } }
+  try { await page(new URLSearchParams(query), arg, item); if (mine !== trip) { route(true); return; } if (symbol) { const s = clean(symbol); save('v4i-recent', [s, ...load('v4i-recent', []).filter((x) => x !== s)].slice(0, 8)); } }
   catch (error) { console.error(error); if (mine === trip) fill(view, h('div', { class: 'wrap' }, empty('این صفحه باز نشد', 'اتصال اینترنت را بررسی کن و دوباره امتحان کن.', h('button', { type: 'button', class: 'btn main', on: { click: () => route() } }, 'تلاش دوباره')))); }
   if (same === true) window.scrollTo(0, at);
 }

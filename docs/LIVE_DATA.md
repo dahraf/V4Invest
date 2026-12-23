@@ -107,9 +107,32 @@ close settles (12:45 Tehran) and once after the commodity exchange closes (17:00
 | `Codal/v2/Announcement.php` | `brsapi/codal/announcements.json.gz` | newest announcements, up to 3 pages of 20 a run (18 a day), merged by tracing number, about six months kept; each dossier lists its own |
 
 Order books are dropped before storing (about 200 KB a day compressed). The dossier also lists the
-physical-market sales whose producer or supplier is the company (matched by name). `Tsetmc/Nav.php`
-(ETF NAV) and `Transaction.php` need one request per symbol and are not used yet. The site's
-«بازارها و کدال» page shows all of it.
+physical-market sales whose producer or supplier is the company (matched by name). `Transaction.php`
+needs one request per symbol and is not used.
+
+## Bonds, futures, NAV and the free-market dollar (2026-12-23)
+
+All tried from a GitHub runner on 2026-12-23 with the free key; every one answered.
+
+| Service | Stored as | Used for |
+| --- | --- | --- |
+| `AllSymbols.php` type 4 | `market/<day>/bond` | about 650 debt securities; yield to maturity of treasury bills (`bonds.py`) |
+| type 3, 2, 5 | `stock_futures`, `warehouse`, `housing` | futures on shares, warehouse certificates (saffron), housing-loan rights |
+| `Tsetmc/Nav.php?l18=` | `brsapi/nav/funds.json.gz` | fund NAV and bubble (`nav.py`), 18 funds an evening: the ten largest daily, the rest in turn |
+| `api.priceto.day/v1/history` (no key) | `priceto/history.json.gz` | free-market dollar, 18k gold, coin and ounces (`freemarket.py`), from tgju.org |
+
+- **Bubble of a fund** = last price / redemption NAV - 1, both read in the same run. Fixed-income funds are not read.
+- **World value of gold** (`gold.py`) = ounce / 31.1035 x pure grams x free-market dollar of that trading day; minting,
+  storage and fees are not in it. GoldBar is quoted per 0.1 g, GoldCoin per 0.001 coin, SilverBar per gram.
+- **Treasury-bill yield** = (1,000,000 / price) ^ (365 / days) - 1, compounded; none within 14 days of maturity. The
+  maturity is read from the name. Coupon bonds get no yield because the feed has no coupon rate or dates.
+- **Options** (`options.py`): break-even and implied volatility (Black-Scholes, European exercise, the day's median
+  treasury-bill yield as the rate), only for traded contracts with strike / spot between 0.65 and 1.5.
+- **Calendar**: meetings whose date stands in a stored profile or a Codal title (incomplete), option and bill expiries.
+
+Free routes that did not work the same day: `Market/Gold_Currency.php` (403, no longer offered), Codal, TSETMC and IFB
+from a GitHub runner (time out). FundAI has statements and gives 100 free credits, but its API page allows personal and
+internal use only and forbids showing the data to others, so a public site cannot use it.
 
 ## Duplicate boards
 
