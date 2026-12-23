@@ -66,6 +66,9 @@ jobs:
         env:
           BRSAPI_KEY: ${{ secrets.BRSAPI_KEY }}
         run: python -m v4invest.brsapi_market collect --store store/brsapi
+      - name: Free-market dollar, gold and coin
+        continue-on-error: true
+        run: python -m v4invest.freemarket collect --store store/priceto
       - name: Freeze the day's scores for the track record (once per trading day)
         run: |
           newest=$(basename "$(ls store/brsapi/*.json.gz | tail -n 1)")
