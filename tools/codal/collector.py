@@ -206,6 +206,9 @@ class Job:
         for item in items:
             record = self.stored(item)
             read_numbers = {str((record or {}).get('tried'))} | {str(s['letter'].get('TracingNo')) for s in (record or {}).get('statements') or []}
+            letters = [s['letter'] for s in (record or {}).get('statements') or []]
+            if letters and not any(map(page.period, letters)):
+                record = None  # an earlier version took a subsidiary's report for the company's
             if record is None or item.get('letter') and str(item['letter'].get('TracingNo')) not in read_numbers:
                 waiting.append(item)
         return waiting

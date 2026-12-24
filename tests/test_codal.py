@@ -151,6 +151,10 @@ class CodalTests(unittest.TestCase):
         for name in (' (شرکت زیرمجموعه)', ' (شرکت زیرمجموعه)(اصلاحیه)', ' (شرکت شرکت حمل و نقل ( سهامی خاص ))'):
             self.assertIsNone(collector.page.period(letter(OWN + name, 'sub')))
         self.job().run()
+        again = self.job()
+        self.assertEqual(again.due(again.bundled), [])
+        with patch.object(collector.page, 'period', return_value=None):  # what is on the device is a subsidiary's
+            self.assertEqual([x['id'] for x in again.due(again.bundled)], ['tse:11111'])
         path = self.folder / 'codal-data.zip'
         self.assertEqual(set(codal_facts.read_zip(path)['letters']), {'tse:11111', 'tse:22222'})
         with patch.object(codal_facts, 'period', return_value=None):  # an older kit sends such a letter
