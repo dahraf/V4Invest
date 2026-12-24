@@ -26,6 +26,12 @@ macOS, Android), not on a paid server. The collector reads public letters one at
 about 8 minutes; the next run continues with the largest companies still missing. It is not made faster on purpose: the
 upstream projects document that bursts bring a security code and a block of up to an hour. It waits when that happens and
 never answers the code.
+After a block it asks once after 2 minutes, then 8, then every 10. Each zip carries `log.txt`: time, duration, size and
+outcome of every request, so the pace can be judged from what Codal answered. Nothing about the device is in it.
+
+Columns are read by the order Codal's form fixes, not by the dates above them, which companies often mistype. On
+2026-12-24, net income over today's shares was within 3 % of the exchange's EPS for 712 of 781 companies; the rest are
+mostly reports newer than the exchange's figure.
 
 A run asks the Worker (`ops/cloudflare/collect-trigger.js`) for the list of due letters, `data/codal-work.json` of the site,
 and sends its zip there with the owner's upload code. The Worker keeps the zip for two days and starts

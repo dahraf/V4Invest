@@ -48,32 +48,30 @@ def _match(lab: str, patterns: list[str]) -> bool:
     return any((k == p[1:]) if p.startswith("=") else k.startswith(p) for p in patterns)
 
 
-def _columns_roles(columns: list[str], fiscal_year_end: str | None = None) -> dict[str, int]:
+def _columns_roles(columns: list[str], months: int) -> dict[str, int]:
     """Which value column is this period, the same period last year and the last full fiscal year.
 
-    Decided by the dates in the headers: the first dated column is this period; a column ending on the same month and
-    day a year earlier is the same period last year; a column ending on the fiscal year-end day is the last full year.
-    Change-% columns are skipped.
+    Codal's form fixes the order: this period, the same period last year, the last full year (an annual report leaves
+    the middle one empty). Only the order is used, because companies often type a wrong date above the second and
+    third columns. Change-% columns are skipped.
     """
-    dated = []
-    for i, c in enumerate(columns):
-        k = key(c)
-        d = re.search(r"\d{4}/\d{2}/\d{2}", c or "")
-        if c and "درصد" not in k and d:
-            dated.append((i, d[0]))
-    roles: dict[str, int] = {}
-    if not dated:
-        plain = [i for i, c in enumerate(columns) if c and "درصد" not in key(c)]
-        return {"current": plain[0]} if plain else {}
-    cur_i, cur_d = dated[0]
-    roles["current"] = cur_i
-    fy_md = (fiscal_year_end or "")[5:]
-    for i, d in dated[1:]:
-        if d[5:] == cur_d[5:] and "previous" not in roles:
-            roles["previous"] = i
-        elif fy_md and d[5:] == fy_md and "last_year" not in roles:
-            roles["last_year"] = i
-    return roles
+    real = [i for i, c in enumerate(columns) if c and 'درصد' not in key(c)]
+    dated = [i for i in real if re.search(r'\d{4}/\d{2}/\d{2}', columns[i])]
+    if len(dated) < 2:
+        return {'current': (dated or real)[0]} if real else {}
+    if months == 12:
+        return {'current': dated[0], 'last_year': dated[-1]}
+    return dict(zip(('current', 'previous', 'last_year'), dated))
+
+
+def _ends(period_end: str, months: int) -> dict[str, str]:
+    """Jalali end of each column's period, from this period's end alone."""
+    y, m, d = (int(x) for x in period_end.split('/'))
+    ahead = m + 12 - months  # the month this fiscal year ends in
+    year, month = (y - 1, ahead) if ahead <= 12 else (y, ahead - 12)
+    last = 31 if month <= 6 else 30 if month < 12 else 29
+    return {'current': period_end, 'previous': f'{y - 1}/{m:02d}/{min(d, 29) if m == 12 else d:02d}',
+            'last_year': f'{year}/{month:02d}/{last if months != 12 else min(d, last):02d}'}
 
 
 def halves(g: dict) -> list[dict]:
@@ -117,13 +115,13 @@ def _moment(text) -> str | None:
         .astimezone(timezone.utc).isoformat() if day else None
 
 
-def _table(ds: dict, kind: str, year_end: str | None) -> tuple[dict, dict]:
-    """({metric: {role: rial value}}, {role: column title}) of one sheet."""
+def _table(ds: dict, kind: str, months: int) -> dict:
+    """{metric: {role: rial value}} of one sheet."""
     tables = grids(ds)
     if not tables:
-        return {}, {}
+        return {}
     parts = halves(tables[0])
-    columns, unit, found = _columns_roles(parts[0]['columns'], year_end), unit_multiplier(tables[0]['unit_note']), {}
+    columns, unit, found = _columns_roles(parts[0]['columns'], months), unit_multiplier(tables[0]['unit_note']), {}
     for row in (r for part in parts for r in part['rows']):
         for metric, labels in ROWS[kind].items():
             if not row['label'] or not _match(row['label'], labels):
@@ -134,7 +132,7 @@ def _table(ds: dict, kind: str, year_end: str | None) -> tuple[dict, dict]:
             # a bank leaves the first EPS row at zero and reports the figure in the next one
             if values and (metric not in found or metric == 'eps' and not any(found[metric].values())):
                 found[metric] = values
-    return found, {role: parts[0]['columns'][i] for role, i in columns.items()}
+    return found
 
 
 def balances(sheet: dict) -> bool:
@@ -142,38 +140,41 @@ def balances(sheet: dict) -> bool:
     return a is not None and b is not None and c is not None and a > 0 and abs(a - b - c) <= a * .005
 
 
+def _address(letter: dict) -> str:
+    return 'https://www.codal.ir/' + str(letter['Url']).lstrip('/')
+
+
 def statement_facts(instrument_id: str, statement: dict) -> list[dict]:
     letter, sheets = statement['letter'], statement['sheets']
     about = meta(next(iter(sheets.values())))
-    year_end, months, published = about['fiscal_year_end'], about['period_months'], _moment(letter.get('PublishDateTime'))
+    months, published = about['period_months'], _moment(letter.get('PublishDateTime'))
     if months not in (3, 6, 9, 12) or not published or _day(about['period_end']) is None:
         return []
-    if 'balance' in sheets and not balances(_table(sheets['balance'], 'balance', year_end)[0]):
+    if 'balance' in sheets and not balances(_table(sheets['balance'], 'balance', months)):
         return []  # read wrongly, or odd: say nothing rather than something wrong
-    audited = 'حسابرسی شده' in tidy(letter.get('Title'))
+    audited, ends = 'حسابرسی شده' in tidy(letter.get('Title')), _ends(about['period_end'], months)
     rows = []
     for kind, ds in sheets.items():
-        found, columns = _table(ds, kind, year_end)
-        for metric, values in found.items():
+        for metric, values in _table(ds, kind, months).items():
             for role, value in values.items():
                 if kind == 'balance' and role != 'current':
                     continue  # its other column is the last year end, already in that year's letter
                 if role != 'current' and value == 0:
                     continue  # an empty column, not a zero
-                end = _day(about['period_end'] if role == 'current' else columns[role])
+                end = _day(ends[role])
                 if end is None or end > published[:10]:
                     continue
                 rows.append({'instrument_id': instrument_id, 'metric': metric, 'period_end': end,
                              'period_months': 12 if role == 'last_year' else months, 'scope': 'standalone',
                              'audited': audited, 'published_at': published, 'value': str(value), 'unit': 'IRR', 'currency': 'IRR',
-                             'document_url': 'https://www.codal.ir/' + str(letter['Url']).lstrip('/')})
+                             'document_url': _address(letter)})
     return rows
 
 
 def read_zip(path: Path) -> dict:
     """Checked content of a collected zip: {'facts': [...], 'letters': {id: newest letter read}, 'seen': counts}.
     The file comes from outside, so only expected names, sizes and shapes are taken."""
-    facts, letters, seen = [], {}, {'companies': 0, 'with_statements': 0, 'used': 0}
+    facts, letters, read, foreign, seen = [], {}, set(), set(), {'companies': 0, 'with_statements': 0, 'used': 0}
     with zipfile.ZipFile(path) as bundle:
         for info in bundle.infolist()[:5000]:
             if not re.fullmatch(r'[0-9A-Za-z-]+\.json\.gz', info.filename) or info.file_size > MAX_MEMBER:
@@ -188,6 +189,12 @@ def read_zip(path: Path) -> dict:
                 if not re.fullmatch(r'tse:\d{5,25}', iid):
                     continue
                 statements = [s for s in record['statements'] if URL.fullmatch(str(s['letter'].get('Url') or '').lstrip('/'))]
+                read |= {(iid, _address(s['letter'])) for s in statements}
+                if statements and not (own := [s for s in statements if period(s['letter'])]):
+                    print('a subsidiary, not the company:', info.filename)
+                    foreign.add(iid)
+                    continue
+                statements = own if statements else []
                 rows = [r for s in statements for r in statement_facts(iid, s)]
                 day = datetime.fromisoformat(record['fetched_at']).date().isoformat()
             except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, IndexError):
@@ -199,7 +206,7 @@ def read_zip(path: Path) -> dict:
             facts += rows
             letters[iid] = {'day': day, 'used': bool(rows), 'tried': record.get('tried'),
                             **({'no': statements[0]['letter'].get('TracingNo'), **(period(statements[0]['letter']) or {})} if statements else {})}
-    return {'facts': facts, 'letters': letters, 'seen': seen}
+    return {'facts': facts, 'letters': letters, 'read': read, 'foreign': foreign, 'seen': seen}
 
 
 def _stored(store: Path) -> dict:
@@ -208,9 +215,13 @@ def _stored(store: Path) -> dict:
 
 
 def save(store: Path, new: dict) -> int:
-    """Adds facts to the store; the same fact twice stays one."""
+    """Adds facts to the store. A letter read again replaces what was taken from it before; one that turned out to be a
+    subsidiary's takes its figures away, and the company goes back on the list."""
     old = _stored(store)
-    merged = {json.dumps(r, ensure_ascii=False, sort_keys=True): r for r in old['facts'] + new['facts']}
+    kept = [f for f in old['facts'] if (f['instrument_id'], f['document_url']) not in new['read']]
+    merged = {json.dumps(r, ensure_ascii=False, sort_keys=True): r for r in kept + new['facts']}
+    for iid in new['foreign']:
+        old['letters'].pop(iid, None)
     store.mkdir(parents=True, exist_ok=True)
     payload = {'source_id': SOURCE_ID, 'updated_at': datetime.now(timezone.utc).isoformat(), 'facts': [merged[k] for k in sorted(merged)],
                'letters': {**old['letters'], **new['letters']}}
@@ -272,7 +283,11 @@ def main() -> None:
             print('Codal facts:', load(db, args.store))
         return
     found = read_zip(args.zip)
-    if not found['letters']:
+    if not found['letters'] and not found['foreign']:
+        with zipfile.ZipFile(args.zip) as bundle:
+            if bundle.namelist() == ['log.txt']:  # Codal gave nothing; the collector says how it went
+                print('Only a log')
+                return
         raise SystemExit('Nothing usable in this file')
     print(found['seen'], 'facts in store:', save(args.store, found))
 

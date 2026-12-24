@@ -6,7 +6,9 @@ from v4invest.catalog import import_catalog
 from v4invest.dossier import build, initialize_all
 from v4invest.flows import import_flows
 from v4invest.fundamentals import import_facts
+from v4invest.market import overview
 from v4invest.prices import import_prices
+from v4invest.quotes import import_quotes, initialize_quotes
 from v4invest.scoring import score
 
 URL = 'https://example.org/synthetic-universe'
@@ -81,6 +83,17 @@ class ScoringTests(unittest.TestCase):
         self.assertIn('loss-making on trailing earnings', down['reasons'])
         self.assertTrue(up['metrics']['return_60d']['method'].startswith('percentile among'))
         self.assertIn('not investment advice', up['disclaimer'])
+
+    def test_a_capital_increase_neither_fakes_a_loss_nor_a_low_pe(self):
+        # Earned 800 million rial; the trailing EPS went negative only because the share count changed.
+        rows = facts('mid0', -400, 800, 20000, 20000, 900, published='2026-06-01T10:00:00+03:30')
+        import_facts(self.db, 'codal', URL, OBS, rows)
+        initialize_quotes(self.db)
+        import_quotes(self.db, 'px', URL, OBS, [{'instrument_id': 'mid0', 'trade_date': '2026-12-01',
+                                                 'shares': '2000000', 'reported_eps': '800'}])
+        self.assertNotIn('loss-making on trailing earnings', score(self.db, 'px', 'mid0', as_of=AS_OF)['reasons'])
+        row = next(r for r in overview(self.db, 'px', as_of=AS_OF)['rows'] if r['instrument_id'] == 'mid0')
+        self.assertAlmostEqual(row['pe'], float(row['price']) * 2000000 / 800e6, places=1)
 
     def test_insufficient_data_gives_no_stance(self):
         thin = score(self.db, 'px', 'thin', as_of=AS_OF)
