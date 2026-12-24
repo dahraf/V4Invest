@@ -8,6 +8,7 @@ import unittest
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from v4invest import codal_facts
@@ -145,6 +146,20 @@ class CodalTests(unittest.TestCase):
     def test_the_last_full_year_is_the_newest_one(self):
         columns = ['1405/06/31 | حسابرسی نشده', 'تجدید ارائه شده 1403/09/30', 'تجدید ارائه شده 1404/09/30 | حسابرسی شده', 'درصد تغییر']
         self.assertEqual(codal_facts._columns_roles(columns, '1405/09/30'), {'current': 0, 'last_year': 2})
+
+    def test_a_subsidiary_is_never_taken_for_the_company(self):
+        for name in (' (شرکت زیرمجموعه)', ' (شرکت زیرمجموعه)(اصلاحیه)', ' (شرکت شرکت حمل و نقل ( سهامی خاص ))'):
+            self.assertIsNone(collector.page.period(letter(OWN + name, 'sub')))
+        self.job().run()
+        path = self.folder / 'codal-data.zip'
+        self.assertEqual(set(codal_facts.read_zip(path)['letters']), {'tse:11111', 'tse:22222'})
+        with patch.object(codal_facts, 'period', return_value=None):  # an older kit sends such a letter
+            found = codal_facts.read_zip(path)
+        self.assertEqual((found['facts'], set(found['letters'])), ([], {'tse:22222'}))
+        codal_facts.save(self.folder / 's', codal_facts.read_zip(path))
+        number = str(codal_facts._stored(self.folder / 's')['letters']['tse:11111']['no'])
+        with patch.object(codal_facts, 'SUBSIDIARIES', {number}):  # one that was stored earlier is dropped
+            self.assertEqual(codal_facts._stored(self.folder / 's')['facts'], [])
 
     def test_work_lists_unread_companies_and_newer_letters(self):
         self.job().run()

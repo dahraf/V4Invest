@@ -211,7 +211,7 @@ def period(letter: dict) -> dict | None:
     """What the title says: period end, months, audited, consolidated. None for a subsidiary's report."""
     title = tidy(letter.get('Title'))
     end = re.search(r'منتهی به\s*(\d{4}/\d{2}/\d{2})', title)
-    if not end or re.search(r'\(\s*شرکت[^)]*\)\s*$', title):
+    if not end or re.search(r'\(\s*شرکت', title):
         return None
     months = re.search(r'(\d+)\s*ماهه', title)
     return {'end': end[1], 'months': int(months[1]) if months else 12, 'audited': 'حسابرسی شده' in title,

@@ -188,6 +188,10 @@ def read_zip(path: Path) -> dict:
                 if not re.fullmatch(r'tse:\d{5,25}', iid):
                     continue
                 statements = [s for s in record['statements'] if URL.fullmatch(str(s['letter'].get('Url') or '').lstrip('/'))]
+                if statements and not (own := [s for s in statements if period(s['letter'])]):
+                    print('a subsidiary, not the company:', info.filename)
+                    continue  # not noted as read, so the company stays on the list
+                statements = own if statements else []
                 rows = [r for s in statements for r in statement_facts(iid, s)]
                 day = datetime.fromisoformat(record['fetched_at']).date().isoformat()
             except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, IndexError):
@@ -202,9 +206,18 @@ def read_zip(path: Path) -> dict:
     return {'facts': facts, 'letters': letters, 'seen': seen}
 
 
+# Letters read on 23 and 24 December 2026 that were a subsidiary's, before titles like "(شرکت …)(اصلاحیه)" were refused.
+SUBSIDIARIES = {'1657322', '1648508', '1658480', '1632736', '1643660', '1639305', '1629042', '1657953', '1643324', '1652613'}
+
+
 def _stored(store: Path) -> dict:
     path = store / 'facts.json.gz'
-    return json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {'facts': [], 'letters': {}}
+    if not path.exists():
+        return {'facts': [], 'letters': {}}
+    payload = json.loads(gzip.decompress(path.read_bytes()))
+    wrong = {i for i, x in payload['letters'].items() if str(x.get('no')) in SUBSIDIARIES}
+    return {**payload, 'facts': [f for f in payload['facts'] if f['instrument_id'] not in wrong],
+            'letters': {i: x for i, x in payload['letters'].items() if i not in wrong}}
 
 
 def save(store: Path, new: dict) -> int:
