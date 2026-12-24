@@ -29,6 +29,11 @@ never answers the code.
 After a block it asks once after 2 minutes, then 8, then every 10. Each zip carries `log.txt`: time, duration, size and
 outcome of every request, so the pace can be judged from what Codal answered. Nothing about the device is in it.
 
+The live test is off until someone at the device turns it on, and ends after two hours or with the stop button. Batches of
+Codal addresses are then written into the Worker's KV by hand (`live/<session>/job/<n>`), and the device fetches them and
+returns what Codal answered. It refuses every address outside Codal, runs at most three requests side by side, and ends a
+batch at the first refusal.
+
 Columns are read by the order Codal's form fixes, not by the dates above them, which companies often mistype. On
 2026-12-24, net income over today's shares was within 3 % of the exchange's EPS for 712 of 781 companies; the rest are
 mostly reports newer than the exchange's figure.
