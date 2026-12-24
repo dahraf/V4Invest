@@ -40,10 +40,10 @@ except ImportError:  # run from the repository instead of the kit
 
 SEARCH, SITE = 'https://search.codal.ir/api/search/v2/q', 'https://www.codal.ir'
 STATEMENTS = 6  # Codal's letter type of financial statements
-GAP = 2.0  # seconds from one request to the next: Codal shuts out an address that asks in bursts
+GAP = 3.0  # seconds from one request to the next; slower did not keep the security code away, faster only strains Codal
 SYNC = 'https://invest-sync.v4hub.store'
 RUN_MINUTES, SEND_MINUTES = 8, 30
-COOLDOWN = 2 * 60  # after a security code or HTTP 429: 2 minutes, then 8, then every 10
+COOLDOWN = 30 * 60  # after a security code or HTTP 429: Codal opened again after 30 quiet minutes, never after 15
 RETRY = 30  # while Codal does not answer
 LIVE_MINUTES, LIVE_URLS, LIVE_BYTES = 120, 100, 15_000_000
 KINDS = ('income', 'balance', 'cashflow')
@@ -329,20 +329,19 @@ class Job:
         waiting = self.due(items)
         self.state.update(total=len(waiting), left=len(waiting), phase='connect')
         ends = None if all_of_it else time.monotonic() + self.minutes * 60
-        last_sent, busy = time.monotonic(), 0
+        last_sent = time.monotonic()
         for item in waiting:
             errors = 0
             while not self.stopping.is_set() and not (ends and time.monotonic() > ends):
                 self.state['now'] = item['symbol']
                 try:
-                    record, busy = company(self.codal, item), 0
+                    record = company(self.codal, item)
                 except Busy:
-                    busy += 1
                     if not all_of_it:  # the next run goes on from here
                         self.state['reason'] = 'busy'
                         ends = 0.1
                         break
-                    self.pause('busy', self.cooldown * (1, 4, 5)[min(busy, 3) - 1])
+                    self.pause('busy', self.cooldown)
                     continue
                 except Unreachable as exc:
                     self.state['reason'] = str(exc)

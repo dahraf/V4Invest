@@ -33,7 +33,7 @@ failed:(s)=>['کار ناتمام ماند','دوباره شروع را بزن. 
 done:(s)=>{if(s.unsent&&!s.code)return['خوانده شد، ولی هنوز ارسال نشده','کد ارسال را پایین وارد کن.','warn'];
 if(s.unsent)return['ارسال نشد','نتیجه روی همین دستگاه مانده است. اینترنت را بررسی کن و ارسال دوباره را بزن. اگر نشد، فقط برای ارسال VPN را روشن کن.','warn'];
 const rest=s.left?s.left+' شرکت مانده است.':'';
-if(s.reason==='busy')return['کدال فعلاً دیگر جواب نمی‌دهد',(s.sent?'آنچه خوانده شد ارسال شد. ':'')+rest+' چند دقیقهٔ دیگر دوباره شروع کن.','warn'];
+if(s.reason==='busy')return['کدال فعلاً دیگر جواب نمی‌دهد',(s.sent?'آنچه خوانده شد ارسال شد. ':'')+rest+' نیم ساعت دیگر دوباره شروع کن.','warn'];
 if(!s.total)return['همه چیز به‌روز است','صورت مالی تازه‌ای برای خواندن نیست.','good'];
 return[s.left?'این بار تمام شد':'همه خوانده شد',(s.sent?'نتیجه ارسال شد و سایت تا چند دقیقهٔ دیگر به‌روز می‌شود. ':'')+rest,'good']}};
 function show(s){const idle=['idle','done','failed'].includes(s.phase),[a,b,c]=say[s.phase](s);$('box').className=c;$('head').textContent=a;$('text').textContent=b;
