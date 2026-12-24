@@ -97,9 +97,12 @@ jobs:
           for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           date; timeout 120 adb install v4invest-codal-android.apk
           adb shell am start -W -n ir.v4.codal/.MainActivity
-          sleep 25; adb exec-out screencap -p > phone-1.png
-          adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb shell cat /sdcard/u.xml > ui.xml
-          grep -o 'text="شروع"[^>]*' ui.xml | head -1
+          for i in $(seq 12); do  # the page inside the app appears when Python is up, which varies on these machines
+            sleep 8; adb shell uiautomator dump /sdcard/u.xml > /dev/null || true; adb shell cat /sdcard/u.xml > ui.xml || true
+            grep -q 'text="شروع"' ui.xml && break
+          done
+          adb exec-out screencap -p > phone-1.png
+          grep -o 'text="شروع"[^>]*' ui.xml | head -1 | grep . || { grep -o 'text="[^"]\+"' ui.xml; adb logcat -d -b crash | tail -40; adb logcat -d | grep -iE 'python|chaquo|v4.codal' | tail -40; exit 1; }
           read -r x1 y1 x2 y2 < <(grep -o 'text="شروع"[^>]*' ui.xml | head -1 | grep -o 'bounds="[^"]*"' | tr -c '0-9\n' ' ')
           adb shell input tap $(((x1+x2)/2)) $(((y1+y2)/2)); sleep 4
           adb exec-out screencap -p > phone-3.png; sleep 25
