@@ -23,7 +23,15 @@ FEED = 'https://api.nuget.org/v3-flatcontainer/python'
 SKIP = ('tools/lib/test/', 'tools/lib/ensurepip/', 'tools/lib/idlelib/', 'tools/lib/tkinter/', 'tools/lib/site-packages/',
         'tools/lib/turtledemo/', 'tools/lib/pydoc_data/', 'tools/include/', 'tools/libs/', 'tools/scripts/', 'tools/lib/lib2to3/')
 WINDOWS = '@echo off\r\ncd /d "%~dp0"\r\npython\\python.exe -X utf8 collector.py %*\r\npause\r\n'
-UNIX = '#!/bin/sh\ncd "$(dirname "$0")" && exec python3 -X utf8 collector.py "$@"\n'
+UNIX = '''#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+if ! python3 -c 1 2>/dev/null; then
+  echo "Python 3 روی این مک نیست. پنجره‌ای برای نصب باز می‌شود. Install را بزن و بعد از پایان نصب، دوباره همین کار را بکن."
+  xcode-select --install 2>/dev/null
+  exit 1
+fi
+exec python3 -X utf8 collector.py "$@"
+'''
 README = '''جمع‌آوری صورت‌های مالی از کدال برای V4 Invest
 
 ۱. فایل zip را کامل در یک پوشه باز کن (Extract All).
@@ -32,8 +40,11 @@ README = '''جمع‌آوری صورت‌های مالی از کدال برای 
 ۴. صفحه‌ای باز می‌شود. «شروع» را بزن. پنجرهٔ سیاه را نبند.
 
 هر بار حدود ۸ دقیقه کار می‌کند و نتیجه را خودش به سایت می‌فرستد. بار بعد از همان‌جا ادامه می‌دهد.
-برنامه فقط گزارش‌های عمومی کدال را می‌خواند و همان‌ها را می‌فرستد.
-این فایل کد ارسال تو را دارد. آن را به کسی نده.
+«همه را پشت سر هم بخوان» تا آخر فهرست می‌رود. دستگاه باید روشن بماند.
+
+برنامه فقط گزارش‌های عمومی کدال را می‌خواند. همراه آن‌ها گزارش کار خودش را هم می‌فرستد: ساعت، سرعت و خطای هر درخواست به کدال.
+به فایل‌های دیگر این دستگاه دست نمی‌زند و کسی را به آن وصل نمی‌کند.
+این پوشه کد ارسال به سایت را دارد. آن را پخش نکن.
 '''
 
 

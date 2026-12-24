@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+import zipfile
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -106,13 +107,22 @@ class CodalTests(unittest.TestCase):
         again.run()
         self.assertEqual((again.state['total'], self.requests), (0, ['/codal/work']))
 
+    def test_the_log_tells_what_codal_answered(self):
+        self.captcha = 1
+        self.job().run(all_of_it=True)
+        with zipfile.ZipFile(self.folder / 'codal-data.zip') as bundle:
+            log = json.loads(bundle.read('log.txt'))
+        self.assertEqual([x[-1] for x in log if x[-1] != 'ok'], ['refused: لطفا کد امنیتی را وارد کنید'])
+        self.assertEqual({x[1] for x in log}, {'search', 'sheet'})
+        self.assertEqual(codal_facts.read_zip(self.folder / 'codal-data.zip')['seen']['companies'], 2)
+
     def test_a_short_run_stops_at_the_captcha_and_the_next_one_goes_on(self):
         self.captcha = 1
         job = self.job()
         job.run()
         self.assertEqual((job.state['phase'], job.state['reason'], job.state['done']), ('done', 'busy', 0))
         job.run()
-        self.assertEqual((job.state['left'], len(self.uploads)), (0, 1))
+        self.assertEqual((job.state['left'], len(self.uploads)), (0, 2))  # the first carries only the log
 
     def test_unsent_letters_wait_for_a_connection_and_the_right_code(self):
         self.online = False
@@ -143,9 +153,14 @@ class CodalTests(unittest.TestCase):
         self.assertEqual(trailing_twelve_months(db, 'tse:11111', 'net_income')['value'], '30000000')
         self.assertEqual(trailing_twelve_months(db, 'tse:11111', 'eps')['value'], '3')
 
-    def test_the_last_full_year_is_the_newest_one(self):
-        columns = ['1405/06/31 | حسابرسی نشده', 'تجدید ارائه شده 1403/09/30', 'تجدید ارائه شده 1404/09/30 | حسابرسی شده', 'درصد تغییر']
-        self.assertEqual(codal_facts._columns_roles(columns, '1405/09/30'), {'current': 0, 'last_year': 2})
+    def test_columns_go_by_order_not_by_their_mistyped_dates(self):
+        columns = ['1405/06/31 | حسابرسی نشده', 'تجدید ارائه شده 1403/09/30', 'تجدید ارائه شده 1404/10/01 | حسابرسی شده', 'درصد تغییر']
+        self.assertEqual(codal_facts._columns_roles(columns, 9), {'current': 0, 'previous': 1, 'last_year': 2})
+        self.assertEqual(codal_facts._columns_roles(columns, 12), {'current': 0, 'last_year': 2})
+        self.assertEqual(codal_facts._ends('1405/06/31', 9), {'current': '1405/06/31', 'previous': '1404/06/31', 'last_year': '1404/09/30'})
+        self.assertEqual(codal_facts._ends('1405/06/31', 3)['last_year'], '1405/03/31')
+        self.assertEqual(codal_facts._ends('1405/06/31', 6)['last_year'], '1404/12/29')
+        self.assertEqual(codal_facts._ends('1405/09/30', 12)['last_year'], '1404/09/30')
 
     def test_a_subsidiary_is_never_taken_for_the_company(self):
         for name in (' (شرکت زیرمجموعه)', ' (شرکت زیرمجموعه)(اصلاحیه)', ' (شرکت شرکت حمل و نقل ( سهامی خاص ))'):
@@ -157,13 +172,11 @@ class CodalTests(unittest.TestCase):
             self.assertEqual([x['id'] for x in again.due(again.bundled)], ['tse:11111'])
         path = self.folder / 'codal-data.zip'
         self.assertEqual(set(codal_facts.read_zip(path)['letters']), {'tse:11111', 'tse:22222'})
-        with patch.object(codal_facts, 'period', return_value=None):  # an older kit sends such a letter
-            found = codal_facts.read_zip(path)
-        self.assertEqual((found['facts'], set(found['letters'])), ([], {'tse:22222'}))
-        codal_facts.save(self.folder / 's', codal_facts.read_zip(path))
-        number = str(codal_facts._stored(self.folder / 's')['letters']['tse:11111']['no'])
-        with patch.object(codal_facts, 'SUBSIDIARIES', {number}):  # one that was stored earlier is dropped
-            self.assertEqual(codal_facts._stored(self.folder / 's')['facts'], [])
+        store = self.folder / 's'
+        codal_facts.save(store, codal_facts.read_zip(path))
+        with patch.object(codal_facts, 'period', return_value=None):  # the stored letter was a subsidiary's
+            codal_facts.save(store, codal_facts.read_zip(path))
+        self.assertEqual((codal_facts._stored(store)['facts'], set(codal_facts._stored(store)['letters'])), ([], {'tse:22222'}))
 
     def test_work_lists_unread_companies_and_newer_letters(self):
         self.job().run()

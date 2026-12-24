@@ -19,6 +19,7 @@ import threading
 import time
 import webbrowser
 import zipfile
+from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,10 +36,10 @@ except ImportError:  # run from the repository instead of the kit
 
 SEARCH, SITE = 'https://search.codal.ir/api/search/v2/q', 'https://www.codal.ir'
 STATEMENTS = 6  # Codal's letter type of financial statements
-GAP = 2.0  # seconds between requests: Codal shuts out an address that asks in bursts
+GAP = 2.0  # seconds from one request to the next: Codal shuts out an address that asks in bursts
 SYNC = 'https://invest-sync.v4hub.store'
 RUN_MINUTES, SEND_MINUTES = 8, 30
-COOLDOWN = 15 * 60  # after a security code or HTTP 429
+COOLDOWN = 2 * 60  # after a security code or HTTP 429: 2 minutes, then 8, then every 10
 RETRY = 30  # while Codal does not answer
 KINDS = ('income', 'balance', 'cashflow')
 FILTERS = {'Audited': 'true', 'NotAudited': 'true', 'Consolidatable': 'true', 'NotConsolidatable': 'true', 'Childs': 'true',
@@ -57,38 +58,51 @@ class Unreachable(Exception):
 class Codal:
     def __init__(self, search=SEARCH, site=SITE, gap=GAP):
         self.search_url, self.site, self.gap, self.last = search, site, gap, 0.0
+        self.log = deque(maxlen=20_000)  # [time, what, milliseconds, bytes, outcome] of each request, to tune the pace
         self.opener = build_opener(ProxyHandler({}))  # a system proxy is usually a foreign VPN
 
     def _get(self, url: str) -> str:
         time.sleep(max(0.0, self.last + self.gap * random.uniform(.9, 1.3) - time.monotonic()))
+        self.last = started = time.monotonic()
+        what, size, outcome = 'search' if url.startswith(self.search_url) else 'sheet', 0, 'ok'
         request = Request(url, headers={'User-Agent': 'V4Invest-codal/1 (research; read-only)', 'Accept-Language': 'fa-IR',
                                         'Accept': 'application/json, text/html, */*', 'Referer': 'https://www.codal.ir/'})
         try:
             with self.opener.open(request, timeout=45) as response:
-                return response.read(20_000_000).decode('utf-8', 'replace')
+                body = response.read(20_000_000)
+                size = len(body)
+                return body.decode('utf-8', 'replace')
         except HTTPError as exc:
+            outcome = f'HTTP {exc.code}'
             if exc.code == 429:
                 raise Busy from None
             if exc.code == 403 or exc.code >= 500:
                 raise Unreachable(f'HTTP {exc.code}') from None
             raise ValueError(f'HTTP {exc.code}') from None
         except (URLError, OSError) as exc:
-            raise Unreachable(type(getattr(exc, 'reason', exc)).__name__) from None
+            outcome = type(getattr(exc, 'reason', exc)).__name__
+            raise Unreachable(outcome) from None
         finally:
-            self.last = time.monotonic()
+            self.log.append([datetime.now(timezone.utc).isoformat(timespec='seconds'), what, round((time.monotonic() - started) * 1000), size, outcome])
+
+    def refused(self, body: str) -> Busy:
+        """Notes what Codal showed instead of the data."""
+        words = re.sub(r'<(script|style)\b.*?</\1>|<[^>]*>', ' ', body, flags=re.S | re.I)
+        self.log[-1][-1] = 'refused: ' + ' '.join(words.split())[:300]
+        return Busy()
 
     def letters(self, symbol: str, number: int = 1, months: int = -1) -> list[dict]:
         text = self._get(f"{self.search_url}?{urlencode({**FILTERS, 'Length': months, 'PageNumber': number, 'Symbol': symbol})}")
         try:
             return json.loads(text).get('Letters') or []
         except (ValueError, AttributeError):
-            raise Busy from None  # a page instead of data is the security check
+            raise self.refused(text) from None  # a page instead of data is the security check
 
     def sheet(self, letter: dict, sheet: int | None = None) -> str:
         url = letter['Url'] if letter['Url'].startswith('/') else '/' + letter['Url']
         html = self._get(self.site + url + ('' if sheet is None else f'&sheetId={sheet}'))
         if 'datasource' not in html and ('کد امنیتی' in html or 'captcha' in html.lower()):
-            raise Busy
+            raise self.refused(html)
         return html
 
 
@@ -258,7 +272,7 @@ class Job:
                         self.state['reason'] = 'busy'
                         ends = 0.1
                         break
-                    self.pause('busy', min(self.cooldown * busy, self.cooldown * 4))
+                    self.pause('busy', self.cooldown * (1, 4, 5)[min(busy, 3) - 1])
                     continue
                 except Unreachable as exc:
                     self.state['reason'] = str(exc)
@@ -295,13 +309,14 @@ class Job:
         """What the site has not seen yet, in one zip, also kept as codal-data.zip. A failure keeps it for next time."""
         files = self.unsent()
         self.state['unsent'] = len(files)
-        if not files:
-            return
+        if not files and all(x[-1] == 'ok' for x in self.codal.log):
+            return  # with nothing read but trouble noted, the log alone goes
         marks = {f.name: f.stat().st_mtime_ns for f in files}
         memory = io.BytesIO()
         with zipfile.ZipFile(memory, 'w', zipfile.ZIP_STORED) as bundle:
             for file in files:
                 bundle.write(file, file.name)
+            bundle.writestr('log.txt', json.dumps(list(self.codal.log), ensure_ascii=False))
         try:
             (self.out.parent / 'codal-data.zip').write_bytes(memory.getvalue())
         except OSError:
