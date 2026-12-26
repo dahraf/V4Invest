@@ -22,12 +22,23 @@ Evidence: upstream public documentation, not an independent code or supply-chain
 ## Codal statements from the owner's devices (2026-12-23)
 
 Codal answers only Iranian addresses, so Farhad chose to collect on their own devices in Iran (`tools/codal/`: Windows,
-macOS, Android), not on a paid server. The collector reads public letters one at a time, 2 seconds apart, and stops after
+macOS, Android), not on a paid server. The collector reads public letters one at a time, 3 seconds apart, and stops after
 about 8 minutes; the next run continues with the largest companies still missing. It is not made faster on purpose: the
 upstream projects document that bursts bring a security code and a block of up to an hour. It waits when that happens and
 never answers the code.
-After a block it asks once after 2 minutes, then 8, then every 10. Each zip carries `log.txt`: time, duration, size and
+After a block it stays quiet for 30 minutes. Each zip carries `log.txt`: time, duration, size and
 outcome of every request, so the pace can be judged from what Codal answered. Nothing about the device is in it.
+
+The live test is off until someone at the device turns it on, and ends after two hours or with the stop button. Batches of
+Codal addresses are then written into the Worker's KV by hand (`live/<session>/job/<n>`), and the device fetches them and
+returns what Codal answered. It refuses every address outside Codal, runs at most three requests side by side, and ends a
+batch at the first refusal.
+
+What it showed on 2026-12-24 and the earlier runs' times: search answers HTTP 429 and reports show a security code "because
+many reports were viewed", both together. That came after 15 to 42 pages in most runs, but one run read 1,222 pages in 108
+minutes without it, and a batch at 4.5 seconds met it after 31 pages. So the pace is not what decides, and the cause is not
+known; the address may be shared with other people. Codal was still shut after 15 minutes and open after 30. What
+saves time is asking for less: with the newest letter known from BrsApi, a company takes three pages and no search.
 
 Columns are read by the order Codal's form fixes, not by the dates above them, which companies often mistype. On
 2026-12-24, net income over today's shares was within 3 % of the exchange's EPS for 712 of 781 companies; the rest are

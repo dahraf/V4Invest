@@ -17,6 +17,7 @@ label{display:block;font-weight:700}input{font:inherit;direction:ltr;width:100%;
 </style></head><body><main><h1>به‌روزرسانی صورت‌های مالی</h1>
 <section id="box"><div id="head" role="status">در حال باز شدن</div><p id="text"></p><div id="meter" hidden><div class="bar"><i id="fill"></i></div><p id="count"></p></div>
 <button id="go" class="main" hidden>شروع</button><button id="send" class="main" hidden>ارسال دوباره</button><button id="all" hidden>همه را پشت سر هم بخوان</button><button id="stop" hidden>توقف</button></section>
+<section id="test" hidden><label>آزمایش زنده</label><p>تا دو ساعت به سازندهٔ برنامه اجازه می‌دهد از راه دور، از سایت کدال صفحه بخواهد تا سرعت مناسب پیدا شود. فقط سایت کدال باز می‌شود. به فایل‌ها و صفحهٔ این دستگاه دسترسی ندارد.</p><button id="live">روشن کردن آزمایش زنده</button></section>
 <form id="pair" hidden><section><label for="code">کد ارسال</label><p>فقط یک بار لازم است تا نتیجه خودش به سایت برسد.</p><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="main">ذخیرهٔ کد</button></section></form>
 </main><script>
 const $=(i)=>document.getElementById(i),left=(s)=>s>90?Math.round(s/60)+' دقیقه':Math.max(1,Math.round(s))+' ثانیه';
@@ -26,19 +27,20 @@ start:()=>['در حال گرفتن فهرست کار','',''],connect:()=>['در 
 work:(s)=>['در حال خواندن '+s.now,'این صفحه را باز نگه دار.',''],
 away:(s)=>['کدال جواب نمی‌دهد','VPN را روی همین دستگاه خاموش کن. خودم هر نیم دقیقه دوباره امتحان می‌کنم.','warn'],
 busy:(s)=>['کدال گفته صبر کنیم','لازم نیست کاری بکنی. حدود '+left(s.until-Date.now()/1000)+' دیگر ادامه می‌دهم.','warn'],
+live:(s)=>['آزمایش زنده روشن است',(s.reason?'فعلاً به سرور آزمایش وصل نیستم و دوباره امتحان می‌کنم. ':'')+s.done+' صفحه از کدال خوانده شد. حدود '+left(s.until-Date.now()/1000)+' دیگر خودش خاموش می‌شود. برای قطع کردن، توقف را بزن.',s.reason?'warn':'good'],
 sending:()=>['در حال ارسال به سایت','',''],
 failed:(s)=>['کار ناتمام ماند','دوباره شروع را بزن. ('+s.reason+')','warn'],
 done:(s)=>{if(s.unsent&&!s.code)return['خوانده شد، ولی هنوز ارسال نشده','کد ارسال را پایین وارد کن.','warn'];
 if(s.unsent)return['ارسال نشد','نتیجه روی همین دستگاه مانده است. اینترنت را بررسی کن و ارسال دوباره را بزن. اگر نشد، فقط برای ارسال VPN را روشن کن.','warn'];
 const rest=s.left?s.left+' شرکت مانده است.':'';
-if(s.reason==='busy')return['کدال فعلاً دیگر جواب نمی‌دهد',(s.sent?'آنچه خوانده شد ارسال شد. ':'')+rest+' حدود یک ساعت دیگر دوباره شروع کن.','warn'];
+if(s.reason==='busy')return['کدال فعلاً دیگر جواب نمی‌دهد',(s.sent?'آنچه خوانده شد ارسال شد. ':'')+rest+' نیم ساعت دیگر دوباره شروع کن.','warn'];
 if(!s.total)return['همه چیز به‌روز است','صورت مالی تازه‌ای برای خواندن نیست.','good'];
 return[s.left?'این بار تمام شد':'همه خوانده شد',(s.sent?'نتیجه ارسال شد و سایت تا چند دقیقهٔ دیگر به‌روز می‌شود. ':'')+rest,'good']}};
 function show(s){const idle=['idle','done','failed'].includes(s.phase),[a,b,c]=say[s.phase](s);$('box').className=c;$('head').textContent=a;$('text').textContent=b;
 $('meter').hidden=!s.total;$('fill').style.width=(100*s.done/Math.max(1,s.total))+'%';$('count').textContent=s.done+' از '+s.total+' شرکت خوانده شد';
 const resend=s.phase==='done'&&s.unsent>0&&s.code;$('send').hidden=!resend;$('go').hidden=!idle;$('go').className=resend?'':'main';$('go').textContent=s.phase==='idle'?'شروع':s.left?'ادامه بده':'دوباره بررسی کن';
-$('all').hidden=!idle||s.phase==='done'&&!s.left;$('stop').hidden=idle||s.phase==='sending';$('pair').hidden=s.code}
-$('go').onclick=()=>post('/start');$('all').onclick=()=>post('/start','all');$('stop').onclick=()=>post('/stop');$('send').onclick=()=>post('/send');
+$('all').hidden=!idle||s.phase==='done'&&!s.left;$('stop').hidden=idle||s.phase==='sending';$('pair').hidden=s.code;$('test').hidden=!idle||!s.code}
+$('go').onclick=()=>post('/start');$('all').onclick=()=>post('/start','all');$('live').onclick=()=>post('/live');$('stop').onclick=()=>post('/stop');$('send').onclick=()=>post('/send');
 $('pair').onsubmit=(e)=>{e.preventDefault();post('/code',$('code').value.trim())};
 async function tick(){try{show(await(await fetch('/state')).json())}catch{$('box').className='warn';$('head').textContent='برنامه بسته شده است';$('text').textContent='دوباره بازش کن؛ از همان‌جا ادامه می‌دهد.'}setTimeout(tick,1200)}tick();
 </script></body></html>

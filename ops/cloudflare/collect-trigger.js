@@ -7,6 +7,8 @@
 // It also stands between the Codal collector on the owner's devices (tools/codal) and this repository:
 //   GET  /codal/work        what is due (data/codal-work.json of the site)
 //   POST /codal/upload      a zip of collected letters; needs the owner's code in X-Code
+//   GET  /codal/live/<session>/<n>   live test: the next batch of Codal addresses, written into KV by hand; needs the code
+//   POST /codal/live/<session>/<n>   what Codal answered to it, kept for a day; needs the code
 //   GET  /codal/file/<id>   the import workflow picks an upload up; ids are random and expire after two days
 // It never calls Codal. Bindings: UPLOADS (KV), CODE_SHA256 (hash of the owner's code). Address: invest-sync.v4hub.store.
 const DISPATCH = 'https://api.github.com/repos/dahraf/V4Invest/actions/workflows/collect.yml/dispatches';
@@ -16,6 +18,12 @@ const IMPORT = 'https://api.github.com/repos/dahraf/V4Invest/actions/workflows/c
 const MAX_BYTES = 20_000_000;
 const say = (status, text) => new Response(text, { status, headers: { 'Cache-Control': 'no-store' } });
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function known(request, env) {
+  const code = new TextEncoder().encode((request.headers.get('X-Code') || '').slice(0, 100));
+  const [given, wanted] = [hex(await crypto.subtle.digest('SHA-256', code)), env.CODE_SHA256];
+  return given.length === wanted.length && crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(wanted));
+}
 
 async function sync(request, env) {
   const { pathname } = new URL(request.url);
@@ -30,9 +38,7 @@ async function sync(request, env) {
     return body ? new Response(body, { headers: { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store' } }) : say(404, 'not found');
   }
   if (request.method === 'POST' && pathname === '/codal/upload') {
-    const code = new TextEncoder().encode((request.headers.get('X-Code') || '').slice(0, 100));
-    const [given, wanted] = [hex(await crypto.subtle.digest('SHA-256', code)), env.CODE_SHA256];
-    if (given.length !== wanted.length || !crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(wanted))) return say(401, 'wrong code');
+    if (!(await known(request, env))) return say(401, 'wrong code');
     if (Number(request.headers.get('Content-Length')) > MAX_BYTES) return say(413, 'too large');
     const body = await request.arrayBuffer();
     const head = new Uint8Array(body.slice(0, 2));
@@ -46,6 +52,19 @@ async function sync(request, env) {
     });
     console.log(`upload ${body.byteLength} bytes, dispatch HTTP ${answer.status}`);
     return answer.status === 204 ? say(202, 'accepted') : say(502, 'could not start the import');
+  }
+  const live = pathname.match(/^\/codal\/live\/([0-9a-f]{16})\/(\d{1,3})$/);
+  if (live && (request.method === 'GET' || request.method === 'POST')) {
+    if (!(await known(request, env))) return say(401, 'wrong code');
+    if (request.method === 'GET') {
+      const job = await env.UPLOADS.get(`live/${live[1]}/job/${live[2]}`, { cacheTtl: 30 });
+      return job ? say(200, job) : new Response(null, { status: 204 });
+    }
+    if (Number(request.headers.get('Content-Length')) > MAX_BYTES) return say(413, 'too large');
+    const body = await request.arrayBuffer();
+    if (body.byteLength > MAX_BYTES) return say(413, 'too large');
+    await env.UPLOADS.put(`live/${live[1]}/answer/${live[2]}`, body, { expirationTtl: 86400 });
+    return say(202, 'accepted');
   }
   return say(404, 'not found');
 }

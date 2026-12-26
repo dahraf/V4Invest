@@ -1,9 +1,11 @@
 """Codal collector and its figures, against an invented company served by a local stand-in for Codal."""
+import gzip
 import importlib.util
 import json
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from datetime import date
@@ -49,13 +51,16 @@ def letter(title, serial, symbol='نمونه'):
 class CodalTests(unittest.TestCase):
     def setUp(self):
         test = self
+        self.jobs, self.answers = {}, {}
         self.requests, self.captcha, self.uploads, self.online = [], 0, [], True
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 url, q = urlparse(self.path), parse_qs(urlparse(self.path).query)
                 test.requests.append(self.path)
-                if url.path == '/codal/work':
+                if url.path.startswith('/codal/live/'):
+                    body = test.jobs.pop(url.path.rsplit('/', 1)[1], '')
+                elif url.path == '/codal/work':
                     body = 'not ready'
                 elif url.path == '/q':
                     page = q['PageNumber'][0] if q['Symbol'][0] == 'نمونه' else '9'
@@ -73,7 +78,9 @@ class CodalTests(unittest.TestCase):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers['Content-Length']))
                 good = self.headers['X-Code'] == 'TESTCODE'
-                if good and test.online:
+                if good and self.path.startswith('/codal/live/'):
+                    test.answers[self.path.rsplit('/', 1)[1]] = json.loads(gzip.decompress(body))
+                elif good and test.online:
                     test.uploads.append(body)
                 self.send_response(401 if not good else 202 if test.online else 502)
                 self.end_headers()
@@ -115,6 +122,25 @@ class CodalTests(unittest.TestCase):
         self.assertEqual([x[-1] for x in log if x[-1] != 'ok'], ['refused: لطفا کد امنیتی را وارد کنید'])
         self.assertEqual({x[1] for x in log}, {'search', 'sheet'})
         self.assertEqual(codal_facts.read_zip(self.folder / 'codal-data.zip')['seen']['companies'], 2)
+
+    def test_the_live_test_fetches_codal_pages_only_and_ends_a_batch_at_a_refusal(self):
+        job = self.job()
+        site = job.codal.site
+        self.jobs['1'] = json.dumps({'gap': 0, 'urls': ['file:///etc/passwd', 'http://127.0.0.1:1/other', site + '/Reports/a', site + '/Reports/b']})
+        self.jobs['2'] = json.dumps({'gap': 0, 'urls': [site + '/Reports/c', site + '/Reports/d']})
+        worker = threading.Thread(target=job.live, kwargs={'poll': .01})
+        worker.start()
+        while '1' not in self.answers:
+            time.sleep(.01)
+        self.captcha = 1
+        while '2' not in self.answers:
+            time.sleep(.01)
+        job.stop()
+        worker.join()
+        self.assertEqual(self.answers['0'], [])
+        self.assertEqual(sorted((a['url'], a['status']) for a in self.answers['1']), [(site + '/Reports/a', 200), (site + '/Reports/b', 200)])
+        self.assertEqual(job.state['phase'], 'idle')
+        self.assertFalse(job.codal.allowed('https://www.codal.ir.example/x'))
 
     def test_a_short_run_stops_at_the_captcha_and_the_next_one_goes_on(self):
         self.captcha = 1

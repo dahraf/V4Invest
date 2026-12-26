@@ -5,6 +5,9 @@ It asks the site which companies need a newer statement, reads those public lett
 them back. One run lasts a few minutes: what is left waits for the next. When Codal asks for a security code
 it waits; it never answers it.
 
+The live test, off until someone at the device presses its button, lets the project ask for Codal pages one batch at
+a time, to measure what Codal accepts. It can fetch Codal's own addresses and nothing else, and ends by itself.
+
     python collector.py            # opens the page with the start button
     python collector.py --plain    # one run in the terminal, nothing sent
 """
@@ -14,6 +17,7 @@ import io
 import json
 import random
 import re
+import secrets
 import sys
 import threading
 import time
@@ -24,8 +28,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 HERE = Path(__file__).resolve().parent
 try:
@@ -36,12 +40,15 @@ except ImportError:  # run from the repository instead of the kit
 
 SEARCH, SITE = 'https://search.codal.ir/api/search/v2/q', 'https://www.codal.ir'
 STATEMENTS = 6  # Codal's letter type of financial statements
-GAP = 2.0  # seconds from one request to the next: Codal shuts out an address that asks in bursts
+GAP = 3.0  # seconds from one request to the next; slower did not keep the security code away, faster only strains Codal
 SYNC = 'https://invest-sync.v4hub.store'
 RUN_MINUTES, SEND_MINUTES = 8, 30
-COOLDOWN = 2 * 60  # after a security code or HTTP 429: 2 minutes, then 8, then every 10
+COOLDOWN = 30 * 60  # after a security code or HTTP 429: Codal opened again after 30 quiet minutes, never after 15
 RETRY = 30  # while Codal does not answer
+LIVE_MINUTES, LIVE_URLS, LIVE_BYTES = 120, 100, 15_000_000
 KINDS = ('income', 'balance', 'cashflow')
+HEADERS = {'User-Agent': 'V4Invest-codal/1 (research; read-only)', 'Accept-Language': 'fa-IR',
+           'Accept': 'application/json, text/html, */*', 'Referer': 'https://www.codal.ir/'}
 FILTERS = {'Audited': 'true', 'NotAudited': 'true', 'Consolidatable': 'true', 'NotConsolidatable': 'true', 'Childs': 'true',
            'Mains': 'true', 'Publisher': 'false', 'CompanyState': -1, 'Category': -1, 'CompanyType': -1, 'LetterType': STATEMENTS,
            'Length': -1}
@@ -55,18 +62,28 @@ class Unreachable(Exception):
     """No answer: a VPN is on, or the connection is not Iranian."""
 
 
+class SamePlaces(HTTPRedirectHandler):
+    """Follows a redirect only to an address that could have been asked for directly."""
+
+    def __init__(self, allowed):
+        self.allowed = allowed
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, newurl) if self.allowed(newurl) else None
+
+
 class Codal:
     def __init__(self, search=SEARCH, site=SITE, gap=GAP):
         self.search_url, self.site, self.gap, self.last = search, site, gap, 0.0
         self.log = deque(maxlen=20_000)  # [time, what, milliseconds, bytes, outcome] of each request, to tune the pace
-        self.opener = build_opener(ProxyHandler({}))  # a system proxy is usually a foreign VPN
+        self.places = {urlsplit(u)[:2] for u in (search, site)}
+        self.opener = build_opener(ProxyHandler({}), SamePlaces(self.allowed))  # a system proxy is usually a foreign VPN
 
     def _get(self, url: str) -> str:
         time.sleep(max(0.0, self.last + self.gap * random.uniform(.9, 1.3) - time.monotonic()))
         self.last = started = time.monotonic()
         what, size, outcome = 'search' if url.startswith(self.search_url) else 'sheet', 0, 'ok'
-        request = Request(url, headers={'User-Agent': 'V4Invest-codal/1 (research; read-only)', 'Accept-Language': 'fa-IR',
-                                        'Accept': 'application/json, text/html, */*', 'Referer': 'https://www.codal.ir/'})
+        request = Request(url, headers=HEADERS)
         try:
             with self.opener.open(request, timeout=45) as response:
                 body = response.read(20_000_000)
@@ -84,6 +101,52 @@ class Codal:
             raise Unreachable(outcome) from None
         finally:
             self.log.append([datetime.now(timezone.utc).isoformat(timespec='seconds'), what, round((time.monotonic() - started) * 1000), size, outcome])
+
+    def allowed(self, url: str) -> bool:
+        return isinstance(url, str) and urlsplit(url)[:2] in self.places
+
+    def batch(self, job: dict, stopping: threading.Event) -> list[dict]:
+        """Live test: fetches the asked Codal pages at the asked pace, and ends the batch at the first refusal."""
+        urls = [u for u in job['urls'][:LIVE_URLS] if self.allowed(u)]
+        gap, side_by_side = max(.3, float(job.get('gap', self.gap))), min(3, max(1, int(job.get('parallel', 1))))
+        lock, answers, room = threading.Lock(), [], [LIVE_BYTES]
+        todo, refusal, began = deque(urls), threading.Event(), [time.monotonic() - gap]
+
+        def worker() -> None:
+            while not stopping.is_set() and not refusal.is_set():
+                with lock:
+                    if not todo:
+                        return
+                    url = todo.popleft()
+                    began[0] = start = max(time.monotonic(), began[0] + gap)
+                if stopping.wait(start - time.monotonic()):
+                    return
+                answer, started, body = {'url': url, 'at': datetime.now(timezone.utc).isoformat()}, time.monotonic(), b''
+                try:
+                    with self.opener.open(Request(url, headers=HEADERS), timeout=45) as response:
+                        body = response.read(LIVE_BYTES)
+                        answer.update(status=response.status, headers=dict(response.headers))
+                except HTTPError as exc:
+                    body = exc.read(200_000)
+                    answer.update(status=exc.code, headers=dict(exc.headers))
+                except (URLError, OSError) as exc:
+                    answer['error'] = type(getattr(exc, 'reason', exc)).__name__
+                text = body.decode('utf-8', 'replace')
+                answer.update(ms=round((time.monotonic() - started) * 1000), bytes=len(body))
+                if answer.get('status') != 200 or 'datasource' not in text and ('کد امنیتی' in text or 'captcha' in text.lower()):
+                    refusal.set()
+                with lock:
+                    room[0] -= len(body)
+                    if room[0] > 0:
+                        answer['body'] = text
+                    answers.append(answer)
+
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(side_by_side)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return answers
 
     def refused(self, body: str) -> Busy:
         """Notes what Codal showed instead of the data."""
@@ -182,6 +245,13 @@ class Sync:
     def send(self, bundle: bytes) -> None:
         self._ask('/codal/upload', bundle)
 
+    def live_job(self, session: str, number: int) -> dict | None:
+        text = self._ask(f'/codal/live/{session}/{number}')
+        return json.loads(text) if text else None
+
+    def live_answer(self, session: str, number: int, answers: list[dict]) -> None:
+        self._ask(f'/codal/live/{session}/{number}', gzip.compress(json.dumps(answers, ensure_ascii=False).encode()))
+
 
 class Job:
     def __init__(self, codal: Codal, sync: Sync | None, out: Path, bundled: list[dict], cooldown=COOLDOWN, retry=RETRY,
@@ -228,19 +298,19 @@ class Job:
         return waiting
 
     # ---- control
-    def start(self, all_of_it: bool = False) -> None:
+    def start(self, all_of_it: bool = False, live: bool = False) -> None:
         if self.thread is None or not self.thread.is_alive():
             self.stopping.clear()
-            self.state.update(phase='start', done=0, found=0, failed=0, sent=False, reason='')
-            self.thread = threading.Thread(target=self._guard, args=(all_of_it,), daemon=True)
+            self.state.update(phase='start', total=0, done=0, found=0, failed=0, sent=False, reason='')
+            self.thread = threading.Thread(target=self._guard, args=(self.live if live else lambda: self.run(all_of_it),), daemon=True)
             self.thread.start()
 
     def stop(self) -> None:
         self.stopping.set()
 
-    def _guard(self, all_of_it: bool) -> None:
+    def _guard(self, work) -> None:
         try:
-            self.run(all_of_it)
+            work()
         except Exception as exc:
             print(type(exc).__name__, exc, file=sys.stderr)
             self.state.update(phase='failed', reason=type(exc).__name__)
@@ -259,20 +329,19 @@ class Job:
         waiting = self.due(items)
         self.state.update(total=len(waiting), left=len(waiting), phase='connect')
         ends = None if all_of_it else time.monotonic() + self.minutes * 60
-        last_sent, busy = time.monotonic(), 0
+        last_sent = time.monotonic()
         for item in waiting:
             errors = 0
             while not self.stopping.is_set() and not (ends and time.monotonic() > ends):
                 self.state['now'] = item['symbol']
                 try:
-                    record, busy = company(self.codal, item), 0
+                    record = company(self.codal, item)
                 except Busy:
-                    busy += 1
                     if not all_of_it:  # the next run goes on from here
                         self.state['reason'] = 'busy'
                         ends = 0.1
                         break
-                    self.pause('busy', self.cooldown * (1, 4, 5)[min(busy, 3) - 1])
+                    self.pause('busy', self.cooldown)
                     continue
                 except Unreachable as exc:
                     self.state['reason'] = str(exc)
@@ -300,6 +369,31 @@ class Job:
                 last_sent = time.monotonic()
         self.state['now'] = ''
         self.finish()
+
+    def live(self, poll: float = 10) -> None:
+        """Waits for batches of Codal addresses to try, until stopped or the time is up."""
+        session, number, ends = secrets.token_hex(8), 1, time.time() + LIVE_MINUTES * 60
+        self.state.update(phase='live', until=ends)
+        greeted = False
+        while time.time() < ends and not self.stopping.is_set():
+            try:
+                if not greeted:
+                    self.sync.live_answer(session, 0, [])
+                    greeted = True
+                job = self.sync.live_job(session, number)
+                if job:
+                    answers = self.codal.batch(job, self.stopping)
+                    self.state['done'] += len(answers)
+                    self.sync.live_answer(session, number, answers)
+                    number += 1
+                self.state['reason'] = ''
+            except PermissionError:
+                self.state.update(code=False, reason='code')
+                break
+            except (Unreachable, ValueError, KeyError, TypeError) as exc:
+                self.state['reason'] = type(exc).__name__  # shown on the page; the next round asks again
+            self.stopping.wait(poll)
+        self.state.update(phase='idle', until=0)
 
     def finish(self) -> None:
         self.send()
@@ -365,6 +459,8 @@ def serve(job: Job) -> str:
             running = job.thread is not None and job.thread.is_alive()
             if self.path == '/start':
                 job.start(body == 'all')
+            elif self.path == '/live' and job.sync and job.sync.code:
+                job.start(live=True)
             elif self.path == '/stop':
                 job.stop()
             elif self.path == '/code' and job.sync and re.fullmatch(r'[A-Za-z0-9-]{8,64}', body):
