@@ -13,3 +13,5 @@ always with a sign; saffron is gold and cautions; turquoise is the market line. 
 Rules learnt from the review of 2026-12-31: a sentence never contradicts the chart beside it (`verdict`, `thin`); a minus is never dropped; a
 loss hangs below the line; a gap to real worth is not coloured as good or bad; funds have their own page parts; the map has one tab stop, and on
 a phone the first tap shows the share and the second opens it.
+A shortened list always says how many there are and opens in place (`More`). The page guide measures positions itself, because an
+IntersectionObserver ignores its margins inside another site's frame, where the preview is shown.
