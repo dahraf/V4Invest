@@ -45,6 +45,7 @@ SYNC = 'https://invest-sync.v4hub.store'
 RUN_MINUTES, SEND_MINUTES = 8, 30
 COOLDOWN = 30 * 60  # after a security code or HTTP 429: Codal opened again after 30 quiet minutes, never after 15
 RETRY = 30  # while Codal does not answer
+PART_BYTES, PART_GAP = 12_000_000, 150  # one upload; the project takes them in one after the other
 LIVE_MINUTES, LIVE_URLS, LIVE_BYTES = 120, 100, 15_000_000
 KINDS = ('income', 'balance', 'cashflow')
 HEADERS = {'User-Agent': 'V4Invest-codal/1 (research; read-only)', 'Accept-Language': 'fa-IR',
@@ -75,6 +76,7 @@ class SamePlaces(HTTPRedirectHandler):
 class Codal:
     def __init__(self, search=SEARCH, site=SITE, gap=GAP):
         self.search_url, self.site, self.gap, self.last = search, site, gap, 0.0
+        self.headers = HEADERS
         self.log = deque(maxlen=20_000)  # [time, what, milliseconds, bytes, outcome] of each request, to tune the pace
         self.places = {urlsplit(u)[:2] for u in (search, site)}
         self.opener = build_opener(ProxyHandler({}), SamePlaces(self.allowed))  # a system proxy is usually a foreign VPN
@@ -83,11 +85,13 @@ class Codal:
         time.sleep(max(0.0, self.last + self.gap * random.uniform(.9, 1.3) - time.monotonic()))
         self.last = started = time.monotonic()
         what, size, outcome = 'search' if url.startswith(self.search_url) else 'sheet', 0, 'ok'
-        request = Request(url, headers=HEADERS)
+        request = Request(url, headers=self.headers)
         try:
             with self.opener.open(request, timeout=45) as response:
                 body = response.read(20_000_000)
                 size = len(body)
+                if response.headers.get('Content-Encoding') == 'gzip':
+                    body = gzip.decompress(body)
                 return body.decode('utf-8', 'replace')
         except HTTPError as exc:
             outcome = f'HTTP {exc.code}'
@@ -264,9 +268,23 @@ class Job:
         out.mkdir(parents=True, exist_ok=True)
         self.state['unsent'] = len(self.unsent())
 
+    # ---- what another collector does differently (history.py)
+    prefix, part_gap = '', PART_GAP
+
+    def items(self) -> list[dict]:
+        if self.sync:
+            try:
+                return self.sync.work()
+            except (Unreachable, PermissionError, ValueError):
+                pass  # the list that came with the program is older but usable
+        return self.bundled
+
+    def fetch(self, item: dict) -> dict:
+        return company(self.codal, item)
+
     # ---- files: one per company, and the list of those already sent
     def path(self, item: dict) -> Path:
-        return self.out / f"{re.sub(r'[^0-9a-zA-Z]', '-', item['id'])}.json.gz"
+        return self.out / f"{self.prefix}{re.sub(r'[^0-9a-zA-Z]', '-', item['id'])}.json.gz"
 
     def stored(self, item: dict) -> dict | None:
         try:
@@ -320,13 +338,7 @@ class Job:
         self.stopping.wait(seconds)
 
     def run(self, all_of_it: bool = False) -> None:
-        items = self.bundled
-        if self.sync:
-            try:
-                items = self.sync.work()
-            except (Unreachable, PermissionError, ValueError):
-                pass  # the list that came with the program is older but usable
-        waiting = self.due(items)
+        waiting = self.due(self.items())
         self.state.update(total=len(waiting), left=len(waiting), phase='connect')
         ends = None if all_of_it else time.monotonic() + self.minutes * 60
         last_sent = time.monotonic()
@@ -335,7 +347,7 @@ class Job:
             while not self.stopping.is_set() and not (ends and time.monotonic() > ends):
                 self.state['now'] = item['symbol']
                 try:
-                    record = company(self.codal, item)
+                    record = self.fetch(item)
                 except Busy:
                     if not all_of_it:  # the next run goes on from here
                         self.state['reason'] = 'busy'
@@ -400,11 +412,23 @@ class Job:
         self.state['phase'] = 'done'
 
     def send(self) -> None:
-        """What the site has not seen yet, in one zip, also kept as codal-data.zip. A failure keeps it for next time."""
+        """What the site has not seen yet, in zips of a size it takes, the last also kept as codal-data.zip. A failure keeps
+        the rest for next time."""
         files = self.unsent()
         self.state['unsent'] = len(files)
         if not files and all(x[-1] == 'ok' for x in self.codal.log):
             return  # with nothing read but trouble noted, the log alone goes
+        parts, size = [[]], 0
+        for file in files:
+            if parts[-1] and size + file.stat().st_size > PART_BYTES:
+                parts, size = [*parts, []], 0
+            parts[-1].append(file)
+            size += file.stat().st_size
+        for number, part in enumerate(parts):
+            if number and self.stopping.wait(self.part_gap) or not self._send(part):
+                return
+
+    def _send(self, files: list[Path]) -> bool:
         marks = {f.name: f.stat().st_mtime_ns for f in files}
         memory = io.BytesIO()
         with zipfile.ZipFile(memory, 'w', zipfile.ZIP_STORED) as bundle:
@@ -416,18 +440,19 @@ class Job:
         except OSError:
             pass
         if not self.sync or not self.sync.code:
-            return
+            return False
         self.state['phase'] = 'sending'
         try:
             self.sync.send(memory.getvalue())
         except PermissionError:
             self.state.update(code=False, reason='code')
-            return
+            return False
         except Unreachable as exc:
             self.state['reason'] = f'send {exc}'
-            return
+            return False
         (self.out / 'sent.json').write_text(json.dumps({**self.sent(), **marks}), encoding='utf-8')
         self.state.update(unsent=len(self.unsent()), sent=True)
+        return True
 
 
 def serve(job: Job) -> str:

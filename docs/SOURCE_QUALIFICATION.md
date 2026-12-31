@@ -79,3 +79,13 @@ Discover FIPIRAN, IFB, IME, CBI, industry news and official issuer feeds. Qualif
 ## Status
 
 No source admitted. No adapter certified. No code dependency adopted. No live probe results. License selection, upstream terms, runtime reachability, security and data redistribution remain open.
+
+## The market's past (2026-12-31)
+
+BrsApi's free plan fills price history at 18 instruments a day, so only 139 of 798 shares have enough of it. `tools/codal/history.py`
+reads the past once from TSETMC's public site on the same computer in Iran: raw daily prices, individual and institutional trades since
+2016, price adjustments, capital changes, and 61 indices. It asks for one page at a time, about two seconds apart, and waits half an hour when
+refused. The service is unofficial and has no published terms we could read, so it is a one-time read, not a daily source, and showing it on a
+paid site needs permission first. Uploads go through the same Worker; `codal-import.yml` recognises them and keeps them on the `history`
+branch (`v4invest/history.py`). The site does not use them yet. Not yet tried against the real site: the tests use a local stand-in with
+the field names of recorded answers.
