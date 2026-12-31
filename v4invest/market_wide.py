@@ -269,7 +269,9 @@ class Extras:
             self.codal.setdefault(normalize(str(a.get('l18') or '')), []).append(_announcement(a))
         _, opt = _snap(store, 'option')
         self.options: dict[str, list[dict]] = {}
-        for r in sorted(items(opt), key=lambda r: -(_num(r.get('tval')) or 0)):
+        # Contracts on their last day are over once the session is; the busiest of the rest come first.
+        for r in sorted((r for r in items(opt) if _num(r.get('day_remain')) is None or _num(r['day_remain']) > 0),
+                        key=lambda r: -(_num(r.get('tval')) or 0)):
             self.options.setdefault(normalize(str(r.get('base_l18') or '')), []).append(_pick(r, OPTION_FIELDS))
         _, phys = _snap(store, 'ime_physical')
         self.physical: dict[str, list[dict]] = {}

@@ -17,7 +17,7 @@ from pathlib import Path
 from .catalog import instrument_kind, normalize, secondary_listings
 from .dossier import build
 from .flows import flow_history
-from . import codal_facts, market_wide, track
+from . import checks, codal_facts, market_wide, track
 from .market import coverage, overview
 from .market_wide import Extras
 from .prices import MARKET_TZ, best_history
@@ -85,7 +85,9 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
             store.parent / 'codal', market_wide.codal(store), market['rows'], datetime.now(MARKET_TZ).date()))
         for name, content in market_wide.files(store, datetime.now(MARKET_TZ).date()).items():
             _write(out / 'data' / name, content)
-    index, files = [], 0
+    errors = [f"{r['symbol']}: {e}" for r in market['rows'] for e in checks.row_errors(r)]
+    shown = {r['instrument_id'] for r in market['rows'] if r['instrument_type'] in ('stock', 'fund')}
+    index, files, jumps = [], 0, []
     for n, record in enumerate(sorted(records, key=lambda r: r['instrument_id'])):
         file = f'i{n}'
         index.append({'file': file, 'symbol': record['symbol'], 'name': record['name'], 'sector': record.get('sector'),
@@ -103,10 +105,17 @@ def export(db: sqlite3.Connection, out: Path, *, price_source: str, action_sourc
             base['boards'] = boards.get(base['instrument_id'], [])
             if extras:
                 base.update(extras.for_instrument(record['symbol'], record.get('name')))
+            errors += [f"{record['symbol']}: {e}" for e in checks.dossier_errors(base)]
+            if base['instrument_id'] in shown:
+                jumps += [f"{record['symbol']} {j}" for j in checks.jumps(base['chart'])]
         _write(out / 'data' / 'dossier' / f'{file}.json', base)
         files += 1
     _write(out / 'data' / 'search.json', index)
     _write(out / 'data' / 'market-balanced.json', market)
+    if jumps:
+        print(f'{len(jumps)} price jumps to look at: ' + '; '.join(jumps[:20]))
+    if errors:
+        raise ValueError(f'{len(errors)} contradictory figures, not published: ' + '; '.join(errors[:20]))
     return files
 
 

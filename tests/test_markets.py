@@ -58,6 +58,7 @@ class OptionTest(unittest.TestCase):
         self.assertIsNotNone(strike['call']['iv'])
         self.assertEqual((strike['put']['p'], strike['put']['iv'], strike['put']['even']), (None, None, None))  # not traded
         self.assertIsNone(options.contract({**row, 'price_strike': 400, 'pl': 700}, 0.4)['iv'])  # too deep to mean anything
+        self.assertEqual(options.chains([{**row, 'day_remain': 0}], 0.4), [])  # its last session is over
 
 
 class GoldTest(unittest.TestCase):
