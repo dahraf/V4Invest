@@ -42,12 +42,16 @@ export default function Search({ onClose }: { onClose: () => void }) {
       if (s.includes(q)) return 3;
       return f.k_names.some((k) => fold(k).includes(q)) ? 4 : 9;
     };
-    return known
-      .map((f) => ({ f, s: score(f) }))
-      .filter((x) => x.s < 9)
-      .sort((a, b) => a.s - b.s || rank(a.f) - rank(b.f))
-      .slice(0, 9)
-      .map((x) => x.f);
+    return (
+      known
+        .map((f) => ({ f, s: score(f) }))
+        .filter((x) => x.s < 9)
+        // a company before the many funds named after its industry
+        .map((x) => ({ f: x.f, s: x.s && x.f.type !== 'stock' ? x.s + 1.5 : x.s }))
+        .sort((a, b) => a.s - b.s || rank(a.f) - rank(b.f))
+        .slice(0, 9)
+        .map((x) => x.f)
+    );
   }, [state, rows, text]);
   const open = (f?: Found) => {
     if (!f) return;

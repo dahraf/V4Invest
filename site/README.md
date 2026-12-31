@@ -9,3 +9,7 @@ it is not deployed. Done: home, symbol page, search, watchlist (kept in the brow
 
 Colour has one meaning each: blue is what can be pressed or chosen, and the V4 score; green and red are the direction of price and money,
 always with a sign; saffron is gold and cautions; turquoise is the market line. Every section asks a question, its headline is the answer.
+
+Rules learnt from the review of 2026-12-31: a sentence never contradicts the chart beside it (`verdict`, `thin`); a minus is never dropped; a
+loss hangs below the line; a gap to real worth is not coloured as good or bad; funds have their own page parts; the map has one tab stop, and on
+a phone the first tap shows the share and the second opens it.
