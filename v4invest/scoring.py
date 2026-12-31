@@ -21,7 +21,7 @@ from .catalog import instrument_kind, normalize, secondary_listings, utc_stamp
 from .corporate_actions import adjusted_history, initialize_actions
 from .flows import flow_history, flow_summary, initialize_flows
 from .fundamentals import initialize_fundamentals, latest_fact, trailing_twelve_months
-from .prices import best_history, freshness, initialize_prices
+from .prices import best_history, freshness, initialize_prices, year_range
 from .quotes import latest_quote
 from .store import migrate
 
@@ -164,6 +164,10 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
             m['median_value_60d'] = median(values)
             if len(values) < 20:
                 notes.append(f'liquidity from {len(values)} trading day(s)')
+        # same series as the returns; with an action source its records are not adjusted, so closes only
+        span = year_range([{'trade_date': d, 'close': str(c)} if action_source else r for d, c, r in rows])
+        if span and span[1] > span[0]:
+            m['range_position_52w'] = (closes[-1] - float(span[0])) / float(span[1] - span[0])
     price = float(Decimal(rows[-1][2]['close'])) if rows else None
     fid = fact_instrument_id or instrument_id
     eps = trailing_twelve_months(db, fid, 'eps', as_of=as_of)
@@ -178,9 +182,6 @@ def raw_metrics(db: sqlite3.Connection, price_source: str, instrument_id: str, *
     # today's share count, so a capital increase after the statement does not inflate per-share figures
     count = float(quote['shares']) if quote and quote.get('shares') else float(Decimal(shares['value'])) if shares else None
     if price and quote:
-        low, high = quote.get('low_1y'), quote.get('high_1y')
-        if low and high and float(high) > float(low):
-            m['range_position_52w'] = min(1.0, max(0.0, (price - float(low)) / (float(high) - float(low))))
         if quote.get('free_float_pct') is not None:
             m['free_float'] = float(quote['free_float_pct']) / 100
         if quote.get('price_to_sales') is not None and float(quote['price_to_sales']) > 0:

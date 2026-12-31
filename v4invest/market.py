@@ -14,7 +14,7 @@ from statistics import median
 from .catalog import fund_kind, instrument_kind, normalize, secondary_listings, utc_stamp
 from .flows import flow_history, flow_summary
 from .fundamentals import latest_fact, trailing_twelve_months
-from .prices import best_history
+from .prices import best_history, year_range
 from .quotes import latest_quote
 from .scoring import DIMENSIONS, score_all
 
@@ -92,20 +92,23 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
         market_cap = str(price * Decimal(shares['value'])) if shares else (
             str(price * Decimal(quote['shares'])) if quote and quote.get('shares') else None)
         net = trailing_twelve_months(db, iid, 'net_income', as_of=stamp)
+        per_share = None  # one figure behind both the EPS and the P/E shown, so the two always agree
         if net and quote and quote.get('shares'):
             # Company profit over today's shares: an EPS from before a capital increase makes a share look too cheap,
             # and a trailing EPS across one can even turn negative.
-            pe = float(price * Decimal(quote['shares']) / Decimal(net['value'])) if Decimal(net['value']) > 0 else None
-        else:
-            pe = float(price / Decimal(eps['value'])) if eps and Decimal(eps['value']) > 0 else None
-        if pe is None and not eps and not net and quote and quote.get('reported_eps') and Decimal(quote['reported_eps']) > 0:
-            pe = float(price / Decimal(quote['reported_eps']))
+            per_share = Decimal(net['value']) / Decimal(quote['shares'])
+        elif eps:
+            per_share = Decimal(eps['value'])
+        elif not net and quote and quote.get('reported_eps'):
+            per_share = Decimal(quote['reported_eps'])
+        pe = float(price / per_share) if per_share and per_share > 0 else None
         row = {
             'instrument_id': iid, 'symbol': info.get('symbol', iid), 'name': info.get('name'),
             'sector': info.get('sector'), 'instrument_type': info.get('instrument_type') or instrument_kind(info.get('isin')),
             'price': str(price), 'last_trade_date': last['trade_date'],
             'value': last.get('value'), 'volume': last.get('volume'),
             'market_cap': market_cap, 'pe': None if pe is None else round(pe, 2),
+            'eps': None if per_share is None else round(float(per_share), 2),
             'dims': [scored['dimensions'][d]['score'] for d in DIMENSIONS] if scored['composite'] is not None else None,
             'spark': [str(c) for c in closes[-30:]],
             'stance': scored['stance'], 'preliminary': bool(scored.get('preliminary')), 'composite': scored['composite'], 'confidence': scored['confidence'],
@@ -121,8 +124,9 @@ def overview(db: sqlite3.Connection, price_source: str, *, catalog_source: str |
             elif traded_at and quote.get('limit_low') and Decimal(traded_at) <= Decimal(quote['limit_low']):
                 row['at_limit'] = 'down'
         if quote:
-            row.update({'free_float': quote.get('free_float_pct'), 'low_1y': quote.get('low_1y'),
-                        'high_1y': quote.get('high_1y'), 'price_to_sales': quote.get('price_to_sales')})
+            row.update({'free_float': quote.get('free_float_pct'), 'price_to_sales': quote.get('price_to_sales')})
+        if span := year_range(history):
+            row['low_1y'], row['high_1y'] = (format(x.normalize(), 'f') for x in span)
         if row['instrument_type'] == 'fund':
             row['fund_type'] = fund_kind(row['name'])
         row.update(_flow_today(flow_history(db, iid, as_of=stamp), last['trade_date'], price))

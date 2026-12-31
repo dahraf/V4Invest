@@ -65,10 +65,9 @@ const STANCE = { buy_candidate: 'قوی', hold: 'متوسط', sell_candidate: '�
 const KIND = { stock: 'سهام', fund: 'صندوق', rights: 'حق تقدم', certificate: 'گواهی', bond: 'اوراق' };
 const FUND = { equity: 'سهامی', leveraged: 'اهرمی', commodity: 'طلا و کالا', fixed_income: 'درآمد ثابت', other: 'سایر' };
 // Beside the main score, two plain questions answered only by the dimensions they name.
-const LOOK = { cheap: 'ارزان است؟', rising: 'رو به رشد است؟' };
+const LOOK = { cheap: 'ارزان است؟', rising: 'از بازار جلوتر است؟' };
 function look(k, dims) { // dims in the order of DIMS
-  const [trend, , , worth, , money] = dims || [];
-  return k === 'cheap' ? worth ?? null : trend == null ? null : money == null ? trend : trend * 0.6 + money * 0.4;
+  return dims?.[k === 'cheap' ? 3 : 0] ?? null;
 }
 const than = (x, good, middle, bad) => (x >= 60 ? good : x <= 40 ? bad : middle);
 function lookText(k, s) {
@@ -77,8 +76,10 @@ function lookText(k, s) {
     const peers = Object.values(s.metrics).some((m) => m.dimension === 'valuation' && m.method.endsWith('in sector')) ? 'هم‌صنعتی‌ها' : 'سهم‌ها';
     return than(dim('valuation'), `نسبت به سود و فروشش، ارزان‌تر از بیشتر ${peers} است.`, `نسبت به سود و فروشش، نه ارزان است و نه گران.`, `نسبت به سود و فروشش، گران‌تر از بیشتر ${peers} است.`);
   }
-  const t = than(dim('momentum'), 'قیمتش بهتر از بیشتر سهم‌ها رشد کرده', 'رشد قیمتش در حد میانه‌ی بازار است', 'قیمتش ضعیف‌تر از بیشتر سهم‌ها رشد کرده');
-  return dim('flow') == null ? `${t}.` : `${t} و ${than(dim('flow'), 'حقیقی‌ها پررنگ‌تر می‌خرند', 'خرید حقیقی‌ها معمولی است', 'حقیقی‌ها کمتر خریدارند')}.`;
+  // The share's own move first: in a rising market a share can climb and still trail the others.
+  const month = s.metrics.return_20d?.value, own = month == null ? '' : Math.abs(month) < 0.005 ? 'در 20 روز معاملاتی تقریباً ثابت مانده' : `در 20 روز معاملاتی ${share(Math.abs(month))} ${month > 0 ? 'رشد کرده' : 'افت کرده'}`;
+  const t = than(dim('momentum'), 'روندش از بیشتر سهم‌ها بهتر است', 'روندش در حد میانه‌ی بازار است', 'روندش از بیشتر سهم‌ها ضعیف‌تر است');
+  return own ? `${own}؛ ${t}.` : `${t}.`;
 }
 const METRIC = {
   return_5d: ['بازده‌ی 5 روز', share], return_20d: ['بازده‌ی 20 روز', share], return_60d: ['بازده‌ی 60 روز', share], return_120d: ['بازده‌ی 120 روز', share],
@@ -362,7 +363,7 @@ const COLS = {
   cap: ['ارزش بازار', (r) => r.cap], val: ['ارزش معاملات', (r) => r.val], pe: ['P/E', (r) => r.pe], power: ['قدرت خریدار', (r) => r.buyer_power],
   // Complete scores first: a high preliminary number is not a better share.
   composite: ['امتیاز', (r) => (r.composite == null || r.stance === 'insufficient_data' ? null : r.composite + (r.preliminary ? 0 : 1000))],
-  cheap: ['ارزان', (r) => lookRank(r, 'cheap')], rising: ['رو به رشد', (r) => lookRank(r, 'rising')] };
+  cheap: ['ارزان', (r) => lookRank(r, 'cheap')], rising: ['جلوتر از بازار', (r) => lookRank(r, 'rising')] };
 function sortRows(rows, key, dir) {
   const get = COLS[key][1];
   return rows.slice().sort((a, b) => { const x = get(a), y = get(b); if (x == null) return y == null ? 0 : 1; if (y == null) return -1; return (typeof x === 'string' ? x.localeCompare(y, 'fa') : x - y) * dir; });
@@ -554,7 +555,7 @@ async function dossier(symbol) {
   const [market, d, gold, chainsOf] = await Promise.all([getMarket(), getDossier(symbol), getMeta().then((m) => (STATIC && m.markets ? getMore('gold') : null)).catch(() => null), getMeta().then((m) => (STATIC && m.markets ? getMore('options') : null)).catch(() => null)]);
   if (!d) { fill(view, h('div', { class: 'wrap' }, empty(`نمادی با نام «${symbol}» پیدا نشد`, 'شاید املای دیگری دارد. در جست‌وجو بخشی از نام شرکت را بنویس.', h('button', { type: 'button', class: 'btn main', 'data-open': 'search' }, icon('search'), 'جست‌وجو')))); return; }
   const id = d.identity, sym = clean(id.symbol), r = market.by.get(sym) || {}, s = d.score, quote = d.quote || {}, stock = (r.instrument_type || 'stock') === 'stock';
-  const now = num(d.prices?.last?.close), diff = r.change_1d != null && now ? now - now / (1 + r.change_1d) : null, lo = num(quote.low_1y), hi = num(quote.high_1y);
+  const now = num(d.prices?.last?.close), diff = r.change_1d != null && now ? now - now / (1 + r.change_1d) : null, lo = num(r.low_1y), hi = num(r.high_1y);
   const fact = (k) => num(d.fundamentals?.[k]?.value);
   const peers = stock && r.sector ? market.stocks.filter((x) => x.sector === r.sector && x.symbol !== sym).slice(0, 6) : [];
   document.title = `${sym} | V4 Invest`;
@@ -579,7 +580,7 @@ async function dossier(symbol) {
       h('details', null, h('summary', null, 'این امتیاز روی چه داده‌ای است؟'), h('ul', { class: 'notes' }, h('li', null, 'اطمینان داده ', n(`${s.confidence}%`), missing.length ? `؛ جای ${missing.map((x) => x[1]).join('، ')} خالی است.` : '.'), words.map((w) => h('li', null, w))),
         h('table', { class: 'mini' }, h('thead', null, h('tr', null, h('th', null, 'معیار'), h('th', { class: 'num' }, 'مقدار'), h('th', { class: 'num' }, 'امتیاز'))), h('tbody', null, Object.entries(s.metrics).map(([k, m]) => (METRIC[k] ? h('tr', null, h('td', null, METRIC[k][0]), h('td', { class: 'num' }, q(METRIC[k][1](m.value))), h('td', { class: 'num' }, n(Math.round(m.score)))) : null))))));
   }
-  const flow = d.flow_days || [], holders = (d.holders?.holders || []).filter((x) => num(x.percent)), options = d.options || [], physical = d.ime_physical || [], codal = d.codal || [];
+  const flow = d.flow_days || [], holders = (d.holders?.holders || []).filter((x) => num(x.percent)), options = d.options || [], physical = d.ime_physical || [], codal = d.codal || [], boards = (d.boards || []).filter((b) => num(b.price) > 1);
   const panel = (title, ...body) => h('section', { class: 'panel' }, h('h2', null, title), body);
   fill(view, h('div', { class: 'wrap dossier' },
     h('header', { class: 'd-head' },
@@ -593,7 +594,7 @@ async function dossier(symbol) {
       h('div', { class: 'd-main' }, h('section', { class: 'panel chart-panel' }, h('h2', { class: 'sr' }, 'نمودار قیمت'), priceChart(d.chart || []),
         lo && hi > lo && now ? h('div', { class: 'range' }, h('div', { class: 'range-bar' }, h('i', { style: { left: `${Math.min(100, Math.max(0, ((now - lo) / (hi - lo)) * 100))}%` } })), h('p', null, h('span', null, 'سقف سال ', n(price(hi))), h('span', null, 'کف سال ', n(price(lo))))) : null),
       worth ? panel('ارزش خالص دارایی (NAV)', facts([['NAV ابطال', price(worth.nav), `${day(worth.day)}، ساعت ${worth.time}`], ['قیمت همان لحظه', price(worth.price)], ['حباب', bubbleBar(worth.bubble), 'قیمت نسبت به NAV ابطال']]), worth.history.length > 2 ? lineChart([{ name: 'حباب', cls: 'main', points: worth.history }], { format: (x) => pct(x, 1), height: 180, label: 'روند حباب' }) : null) : null,
-      panel('اعداد کلیدی', facts([['ارزش بازار', big(r.cap ?? num(quote.market_value), true)], ['ارزش معاملات روز', big(r.val, true)], ['حجم روز', count(r.volume)], ['P/E', dec(r.pe), r.sector_pe ? `میانه‌ی صنعت ${dec(r.sector_pe)}` : null], ['سود هر سهم (EPS)', stock && price(fact('eps') ?? num(quote.reported_eps))],
+      panel('اعداد کلیدی', facts([['ارزش بازار', big(r.cap ?? num(quote.market_value), true)], ['ارزش معاملات روز', big(r.val, true)], ['حجم روز', count(r.volume)], ['P/E', dec(r.pe), r.sector_pe ? `میانه‌ی صنعت ${dec(r.sector_pe)}` : null], ['سود هر سهم (EPS)', stock && price(r.eps), 'سود چهار فصل اخیر تقسیم بر تعداد سهام امروز'],
         ['P/S', dec(quote.price_to_sales)], ['سهام شناور', num(quote.free_float_pct) ? `${dec(quote.free_float_pct)}%` : null], ['تعداد سهام', count(quote.shares)], ['هفته', r.change_7d == null ? null : move(r.change_7d)], ['ماه', r.change_30d == null ? null : move(r.change_30d)],
         ...['revenue', 'net_income', 'total_equity', 'operating_cash_flow'].map((k) => [FACT[k], big(fact(k), true)]), ['سود نقدی هر سهم', price(fact('dps'))]])),
       flow.length ? panel('پول حقیقی', facts([['قدرت خریدار در روز', r.buyer_power == null ? null : n(N2.format(r.buyer_power), r.buyer_power >= 1 ? 'up' : 'down'), 'سرانه‌ی خرید به سرانه‌ی فروش'], ['خالص خرید روز', r.net == null ? null : q(big(r.net, true), tone(r.net)), 'تقریبی، با قیمت پایانی']]), flow.length > 2 ? [flowChart(flow), h('p', { class: 'dim small axis' }, h('span', null, day(flow.at(-1).d)), h('span', null, `خالص خرید حقیقی، ${flow.length} روز`), h('span', null, day(flow[0].d)))] : null) : null,
@@ -603,7 +604,7 @@ async function dossier(symbol) {
       h('div', { class: 'd-side' }, scorePanel || (stock ? null : h('section', { class: 'panel' }, h('h2', null, 'چرا امتیاز ندارد؟'), h('p', null, 'امتیاز V4 برای سهام شرکت‌ها ساخته شده است. سنجیدن صندوق، اوراق یا حق تقدم با همان معیارها گمراه‌کننده است.'))),
         peers.length ? panel('هم‌صنعتی‌ها', h('ul', { class: 'peers' }, peers.map((x) => h('li', null, h('a', { href: link(x.symbol) }, h('span', { class: 'who' }, h('b', null, x.symbol), h('span', null, x.pe ? n(`P/E ${dec(x.pe)}`) : x.name)), print(x.dims), move(x.change_1d)))))) : null,
         holders.length ? panel('سهامداران عمده', h('ul', { class: 'holders' }, holders.slice(0, 8).map((x) => h('li', null, h('span', null, clean(x.name)), n(`${dec(x.percent)}%`), h('i', { style: { width: `${Math.min(100, x.percent)}%` } }))))) : null,
-        (d.boards || []).length ? panel('تابلوهای دیگر همین نماد', h('ul', { class: 'plain' }, d.boards.filter((b) => num(b.price) > 1).map((b) => h('li', null, clean(b.symbol), ' ', n(price(b.price)))))) : null))));
+        boards.length ? panel('تابلوهای دیگر همین نماد', h('ul', { class: 'plain' }, boards.map((b) => h('li', null, clean(b.symbol), ' ', n(price(b.price)))))) : null))));
 }
 
 // ---- Compare ----------------------------------------------------------------------------------------
@@ -642,7 +643,7 @@ async function aboutPage() {
     c.instruments_with_history != null && !m.demo ? h('p', null, `تاریخچه‌ی بلند قیمت برای ${c.instruments_with_history} نماد رسیده است و هر روز تا 18 نماد دیگر اضافه می‌شود. برای بقیه ${c.snapshot_days} روز داریم؛ به همین خاطر فعلاً ${market.summary.full_scores} سهم امتیاز کامل دارد.`) : null,
     h('h2', null, 'امتیاز چطور ساخته می‌شود؟'), h('p', null, 'هر سهم در شش معیار با سهم‌های دیگر مقایسه می‌شود و عددی از 0 تا 100 می‌گیرد. ارزندگی با هم‌صنعتی‌ها سنجیده می‌شود. معیاری که داده ندارد خالی می‌ماند و حدس زده نمی‌شود.'),
     h('dl', { class: 'terms' }, DIMS.map(([k, name]) => h('div', null, h('dt', null, name), h('dd', null, DIM_NOTE[k])))),
-    h('h2', null, 'سه نمره'), h('dl', { class: 'terms' }, [['امتیاز V4', 'نمره‌ی اصلی از هر شش معیار: ارزندگی 25%، روند و کیفیت سود هر کدام 20%، کم‌ریسکی 15%، نقدشوندگی و پول حقیقی هر کدام 10%. اگر معیاری داده نداشته باشد، وزنش میان بقیه پخش می‌شود.'], [LOOK.cheap, 'فقط معیار ارزندگی.'], [LOOK.rising, 'روند 60% و پول حقیقی 40%.']].map(([name, text]) => h('div', null, h('dt', null, name), h('dd', null, text)))), h('p', null, 'از 60 به بالا «بله»، از 40 به پایین «نه» و میان این دو «تا حدی» است.'),
+    h('h2', null, 'سه نمره'), h('dl', { class: 'terms' }, [['امتیاز V4', 'نمره‌ی اصلی از هر شش معیار: ارزندگی 25%، روند و کیفیت سود هر کدام 20%، کم‌ریسکی 15%، نقدشوندگی و پول حقیقی هر کدام 10%. اگر معیاری داده نداشته باشد، وزنش میان بقیه پخش می‌شود.'], [LOOK.cheap, 'فقط معیار ارزندگی.'], [LOOK.rising, 'فقط معیار روند. سهم در مقایسه با بقیه سنجیده می‌شود؛ پس در بازار صعودی ممکن است رشد کرده باشد و باز هم جواب «نه» باشد.']].map(([name, text]) => h('div', null, h('dt', null, name), h('dd', null, text)))), h('p', null, 'از 60 به بالا «بله»، از 40 به پایین «نه» و میان این دو «تا حدی» است.'),
     h('h2', null, 'چه چیزی هنوز کم است؟'), h('p', null, `صورت‌های مالی از کدال می‌آیند و کم‌کم کامل می‌شوند. فعلاً ${market.rows.filter((r) => r.dims?.[4] != null).length} سهم «کیفیت سود» دارند. وزن معیارها هم`, '  فرض اولیه است و باید در ', h('a', { href: '#/track' }, 'کارنامه'), ' سنجیده شود.')));
 }
 

@@ -67,8 +67,8 @@ Each metric is a percentile against the other instruments of the same price sour
 otherwise a documented absolute band. A dimension is scored from the metrics it has (0.2: no longer needs
 half); its coverage lowers confidence. Liquidity and flows use the days available and say how many. Profiles weight dimensions
 (`balanced`, `value`, `momentum`). The site shows only `balanced`, plus two questions computed in the browser
-from the same dimensions: «ارزان است؟» is valuation alone, «رو به رشد است؟» is 60 % momentum and 40 % flow; 60 and above is yes, 40 and
-below is no. The visitor chooses no profile. Confidence starts from coverage and is reduced for stale prices, conflicting
+from the same dimensions: «ارزان است؟» is valuation alone, «از بازار جلوتر است؟» is momentum alone and always relative: a share can rise and
+still trail the others, so its own 20-day move is stated first. 60 and above is yes, 40 and below is no. The visitor chooses no profile. Confidence starts from coverage and is reduced for stale prices, conflicting
 facts and unresolved or missing corporate-action adjustment.
 
 Stance: `buy_candidate` (composite ≥ 65), `hold`, `sell_candidate` (≤ 35). When the scored weight is below
@@ -88,3 +88,11 @@ trading stay in at their last price. The site's «کارنامه» page shows th
 **Not validated.** Thresholds and weights are starting assumptions. Before any claim of usefulness, run the
 recorded scores against later total returns versus a predeclared benchmark (TEDPIX total return) on
 admitted, point-in-time data, out of sample.
+
+## Figures that must agree
+
+- EPS and P/E come from one figure: the last four quarters' company profit over today's share count (`market.py`).
+- The one-year low and high come from the adjusted price series and only when it reaches back a year and
+  holds at least 100 sessions of it (the market was closed for weeks in spring 2026). The feed's own 52-week figures are fetched on rotating days and ignore capital increases, so they are not used.
+- `checks.py` runs at the end of every site build. A contradiction (P/E × EPS is not the price, a price outside its year
+  range, an expired option) fails the build, and the previous site stays up. Large price jumps are printed, not blocked.

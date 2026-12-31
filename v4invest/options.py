@@ -60,7 +60,7 @@ def chains(rows: list[dict], rate: float | None) -> list[dict]:
     bases: dict[str, dict] = {}
     for r in rows:
         c = contract(r, rate)
-        if not c:
+        if not c or int(_num(r.get('day_remain'))) <= 0:  # its last session is over
             continue
         base = str(r.get('base_l18') or '').strip()
         b = bases.setdefault(base, {

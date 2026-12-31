@@ -16,6 +16,7 @@ CURRENCIES = {'IRR'}
 ADJUSTMENTS = {'unadjusted', 'adjusted'}
 PRICE_FIELDS = ('open', 'high', 'low', 'close', 'last')
 COUNT_FIELDS = ('volume', 'trade_count')
+YEAR_SESSIONS = 100  # fewest sessions behind a one-year high and low: the market itself can close for weeks (spring 2026)
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS price_observations (
@@ -236,6 +237,21 @@ def best_history(db: sqlite3.Connection, source_id: str, instrument_id: str, *,
                                          for k in _SCALED if r.get(k) is not None}}
         out.append(r)
     return out
+
+
+def year_range(history: list[dict]) -> tuple[Decimal, Decimal] | None:
+    """Lowest and highest price of the last 365 days of `best_history` rows, or None when they do not cover the year.
+
+    The feed's own 52-week figures are not used: they are fetched on rotating days, so today's price
+    can be outside them, and they ignore capital increases and unit splits."""
+    if not history:
+        return None
+    start = date.fromisoformat(history[-1]['trade_date']) - timedelta(days=365)
+    rows = [r for r in history if r['trade_date'] >= start.isoformat()]
+    if history[0]['trade_date'] > (start + timedelta(days=10)).isoformat() or len(rows) < YEAR_SESSIONS:
+        return None
+    return (min(min(Decimal(r['close']), Decimal(r.get('low') or r['close'])) for r in rows),
+            max(max(Decimal(r['close']), Decimal(r.get('high') or r['close'])) for r in rows))
 
 
 def _local_day(stamp: str) -> str:
