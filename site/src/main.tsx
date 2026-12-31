@@ -72,7 +72,7 @@ function Shell() {
             </NavLink>
           </nav>
           <button type="button" className="find" onClick={() => setFinding(true)}>
-            <Lens /> جست‌وجوی نماد
+            <Lens /> جست‌وجو
           </button>
           <button
             type="button"
