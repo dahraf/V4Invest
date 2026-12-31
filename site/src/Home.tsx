@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { LineChart, MAP_MODES, MapKey, MarketMap, MoneySides, Gaps, Spread, readDay, type MapMode } from './charts';
 import { load, useLoad, useWatch, type Gold, type Market, type Markets, type Notice as Letter, type Row } from './data';
 import { clean, day, jday, list, money, n, num, pct, sectorName, toman, weekday } from './format';
-import { Failed, Guide, LimitTag, Move, Print, Section, Seg, Skeleton, Spark, Star, glide } from './ui';
+import { More, Failed, Guide, LimitTag, Move, Print, Section, Seg, Skeleton, Spark, Star, glide } from './ui';
 
 type Tab = 'up' | 'down' | 'value' | 'in' | 'out' | 'score';
 const TABS: Record<Tab, string> = {
@@ -59,7 +59,7 @@ const kindOf = (a: Letter) => (/پورتفوی|پرتفوی/.test(a.title) ? und
 function Letters({ rows }: { rows: Letter[] }) {
   const [kind, setKind] = useState<Kind>('all');
   const known = rows.map((a) => ({ a, k: kindOf(a) })).filter((x) => x.k);
-  const shown = known.filter((x) => (kind === 'all' ? x.k?.key !== 'monthly' : x.k?.key === kind)).slice(0, 7);
+  const shown = known.filter((x) => (kind === 'all' ? x.k?.key !== 'monthly' : x.k?.key === kind));
   const options = { all: 'مهم‌ترین‌ها', ...Object.fromEntries(KINDS.map((k) => [k.key, k.name])) } as Record<
     Kind,
     string
@@ -73,17 +73,21 @@ function Letters({ rows }: { rows: Letter[] }) {
         onChange={(k) => glide(() => setKind(k))}
         disabled={KINDS.filter((k) => !known.some((x) => x.k === k)).map((k) => k.key)}
       />
-      <ol className="letters">
-        {shown.map(({ a, k }) => (
-          <li key={a.tracing_no}>
-            <time>{a.time_send.slice(0, 5)}</time>
-            <span className={`kind ${k?.key}`}>{k?.name}</span>
-            <a href={a.link} target="_blank" rel="noreferrer">
-              <b>{a.l18}</b> {clean(a.title)}
-            </a>
-          </li>
-        ))}
-      </ol>
+      <More key={kind} items={shown} first={6} what="اطلاعیه">
+        {(some) => (
+          <ol className="letters">
+            {some.map(({ a, k }) => (
+              <li key={a.tracing_no}>
+                <time>{a.time_send.slice(0, 5)}</time>
+                <span className={`kind ${k?.key}`}>{k?.name}</span>
+                <a href={a.link} target="_blank" rel="noreferrer">
+                  <b>{a.l18}</b> {clean(a.title)}
+                </a>
+              </li>
+            ))}
+          </ol>
+        )}
+      </More>
     </>
   );
 }
@@ -145,7 +149,7 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
           .filter((r) => !r.preliminary && r.composite !== null)
           .sort((a, b) => (b.composite || 0) - (a.composite || 0)),
     };
-    return by[tab]().slice(0, 8);
+    return by[tab]().slice(0, 30);
   }, [shares, tab]);
   const figure = (r: Row) =>
     tab === 'value'
@@ -299,7 +303,9 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
         answer={`${n(sum.at_limit_up)} سهم در سقف روز و ${n(sum.at_limit_down)} سهم در کف بسته شدند`}
         tools={<Seg label="فهرست" options={TABS} value={tab} onChange={(k) => glide(() => setTab(k))} />}
       >
-        <ShareList rows={movers} show={figure} moves />
+        <More key={tab} items={movers} first={8} what="سهم اول">
+          {(some) => <ShareList rows={some} show={figure} moves />}
+        </More>
         <p className="note">سهم‌هایی با معامله‌ی بیش از 1 میلیارد تومان. شش ستون آبی، شش معیار امتیاز V4 است.</p>
       </Section>
 

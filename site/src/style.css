@@ -915,6 +915,24 @@ h3 {
 }
 
 /* Lists */
+.more {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--blue);
+  font-weight: 650;
+  transition: background 0.18s;
+}
+.more:hover {
+  background: var(--soft);
+}
+.sides h3 small {
+  margin-inline-start: 6px;
+  color: var(--mute);
+}
 .shares li {
   display: flex;
   align-items: center;
@@ -1480,9 +1498,6 @@ h3 {
 }
 
 @media (max-width: 699px) {
-  .sides li:nth-child(n + 5),
-  .shares li:nth-child(n + 7),
-  .letters li:nth-child(n + 6),
   .holders li:nth-child(n + 6) {
     display: none;
   }

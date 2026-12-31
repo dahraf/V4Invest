@@ -172,14 +172,31 @@ export function Guide({ parts, lead }: { parts: [string, string][]; lead?: React
   const bar = useRef<HTMLDivElement>(null);
   const ids = parts.map((p) => p[0]).join();
   useEffect(() => {
-    const seen = new IntersectionObserver((all) => all.forEach((e) => e.isIntersecting && setAt(e.target.id)), {
-      rootMargin: '-35% 0px -60% 0px',
-    });
-    ids.split(',').forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) seen.observe(el);
-    });
-    return () => seen.disconnect();
+    // Measured by hand: an IntersectionObserver ignores its margins inside another site's frame.
+    let wait = 0;
+    const look = () => {
+      wait = 0;
+      const line = Math.min(innerHeight * 0.4, 240); // the part under the header, on any screen height
+      const end = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
+      const parts = ids.split(',');
+      setAt(
+        (end
+          ? parts
+          : parts.filter((id) => (document.getElementById(id)?.getBoundingClientRect().top ?? 1e9) <= line)
+        ).at(-1) || '',
+      );
+    };
+    const later = () => {
+      wait ||= requestAnimationFrame(look);
+    };
+    look();
+    addEventListener('scroll', later, { passive: true });
+    addEventListener('resize', later);
+    return () => {
+      cancelAnimationFrame(wait);
+      removeEventListener('scroll', later);
+      removeEventListener('resize', later);
+    };
   }, [ids]);
   useEffect(() => {
     const row = bar.current;
@@ -206,6 +223,33 @@ export function Guide({ parts, lead }: { parts: [string, string][]; lead?: React
         </div>
       </div>
     </nav>
+  );
+}
+
+/** The first few of a list, and a button that says how many there are and shows them all. */
+export function More<T>({
+  items,
+  first,
+  what,
+  count = items.length,
+  children,
+}: {
+  items: T[];
+  first: number;
+  what: string;
+  count?: number;
+  children: (shown: T[]) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {children(open ? items : items.slice(0, first))}
+      {items.length > first ? (
+        <button type="button" className="more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'نمایش کمتر' : `نمایش هر ${count} ${what}`}
+        </button>
+      ) : null}
+    </>
   );
 }
 

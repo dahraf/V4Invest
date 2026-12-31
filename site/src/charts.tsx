@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from
 import { Link } from 'react-router';
 import { day, money, monthYear, n, num, pct, sectorName, weekday } from './format';
 import type { Row } from './data';
-import { useWidth } from './ui';
+import { More, useWidth } from './ui';
 
 export interface Point {
   d: string;
@@ -439,13 +439,16 @@ export function MoneySides({ sectors }: { sectors: { name: string; net: number }
   const into = sorted.filter((s) => s.net > 0);
   const out = sorted.filter((s) => s.net < 0).reverse();
   const top = Math.max(into[0]?.net || 0, -(out[0]?.net || 0)) || 1;
-  const side = (title: string, all: { name: string; net: number }[], kind: 'up' | 'down') => (
+  const side = (title: string, all: { name: string; net: number }[], kind: 'up' | 'down', count: number) => (
     <div className={`side ${kind}`}>
       <h3>
-        {title} <b>{money(all.reduce((a, s) => a + Math.abs(s.net), 0))}</b>
+        <span>
+          {title} <small>{all.length} صنعت</small>
+        </span>{' '}
+        <b>{money(all.reduce((a, s) => a + Math.abs(s.net), 0))}</b>
       </h3>
       <ul>
-        {all.slice(0, 6).map((s) => (
+        {all.slice(0, count).map((s) => (
           <li key={s.name}>
             <span>{s.name}</span>
             <b>{money(Math.abs(s.net))}</b>
@@ -455,11 +458,17 @@ export function MoneySides({ sectors }: { sectors: { name: string; net: number }
       </ul>
     </div>
   );
+  // One button for both sides, so they stay level.
+  const rows = Array.from({ length: Math.max(into.length, out.length) }, (_, i) => i);
   return (
-    <div className="sides">
-      {side('وارد شد', into, 'up')}
-      {side('بیرون رفت', out, 'down')}
-    </div>
+    <More items={rows} first={5} what="صنعت" count={into.length + out.length}>
+      {(shown) => (
+        <div className="sides">
+          {side('وارد شد', into, 'up', shown.length)}
+          {side('بیرون رفت', out, 'down', shown.length)}
+        </div>
+      )}
+    </More>
   );
 }
 
