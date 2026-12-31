@@ -1,0 +1,11 @@
+# The new front
+
+React and TypeScript. It reads the same JSON as the current site in `web/` and will replace it when every page exists here; until then
+it is not deployed. Done: home, symbol page, search, watchlist (kept in the browser).
+
+    python -m v4invest.static_site ...   # or scripts/build_site.sh, writes dist/data
+    cd site && npm ci && npm run build
+    VITE_PREVIEW=1 npx vite build        # relative paths and packed dossiers, for a shareable preview
+
+Colour has one meaning each: blue is what can be pressed or chosen, and the V4 score; green and red are the direction of price and money,
+always with a sign; saffron is gold and cautions; turquoise is the market line. Every section asks a question, its headline is the answer.

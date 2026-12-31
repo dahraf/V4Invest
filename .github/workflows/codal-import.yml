@@ -35,13 +35,34 @@ jobs:
         run: |
           [[ "$UPLOAD" =~ ^[0-9a-f]{32}$ ]] || { echo 'bad id'; exit 1; }
           curl -sf -m 60 --max-filesize 20000000 -o upload.zip "https://invest-sync.v4hub.store/codal/file/$UPLOAD"
+      - id: kind
+        name: Statements or the market's past
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import zipfile
+          names = zipfile.ZipFile('upload.zip').namelist()
+          print('kind=' + ('history' if any(n.startswith('hist-') for n in names) else 'codal'))
+          PY
+      - name: Keep the market's past on its own branch
+        if: steps.kind.outputs.kind == 'history'
+        run: |
+          if git fetch -q --depth=1 origin history; then git worktree add -B history past FETCH_HEAD
+          else git worktree add --orphan -b history past; fi
+          python -m v4invest.history import --zip upload.zip --store past/history
+          cd past
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A history
+          git diff --cached --quiet || { git commit -q -m "data: market history" && git push -q origin history; }
       - name: Check it and add its figures
+        if: steps.kind.outputs.kind == 'codal'
         run: |
           git fetch -q --depth=1 origin data
           git worktree add -B data store FETCH_HEAD
           python -m v4invest.codal_facts import --zip upload.zip --store store/codal
       - id: save
         name: Commit
+        if: steps.kind.outputs.kind == 'codal'
         working-directory: store
         run: |
           git config user.name 'github-actions[bot]'

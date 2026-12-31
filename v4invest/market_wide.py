@@ -56,7 +56,7 @@ def overview(store: Path, codal_rows: int = 150) -> dict:
     selected = dict(series(store, 'index_selected')).get(day)
     out['indices'] = {'day': day, 'tse': tse if isinstance(tse, dict) else None,
                       'ifb': ifb if isinstance(ifb, dict) else None, 'selected': items(selected),
-                      'tse_history': [{'d': d, 'v': p.get('index')} for d, p in sessions]}
+                      'tse_history': [{'d': d, 'v': p.get('index'), 'e': p.get('index_equalWeight')} for d, p in sessions]}
     day, commodity = _snap(store, 'commodity')
     groups = {'metal_precious': 'فلزات گران‌بها', 'metal_base': 'فلزات اساسی', 'energy': 'انرژی'}
     out['commodity'] = {'day': day, 'groups': [
