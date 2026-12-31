@@ -26,6 +26,7 @@ export interface Row {
   net_individual: string | null;
   low_1y?: string;
   high_1y?: string;
+  fund_type?: string;
   at_limit?: 'up' | 'down';
   rank: number;
 }
@@ -59,11 +60,25 @@ export interface Markets {
   };
   codal: { rows: Notice[] };
 }
+export interface Nav {
+  day: string;
+  time: string;
+  nav: number;
+  price: number;
+  bubble: number;
+  history: { d: string; v: number }[];
+}
 export interface Gold {
-  exchange: { title: string; unit: string; price: number; change: number; bubble: number | null; usd: number }[];
+  exchange: {
+    title: string;
+    price: number;
+    change: number;
+    bubble: number | null;
+    history: { d: string; v: number; f: number | null }[];
+  }[];
   street:
     { code: string; title: string; price: number; change: number | null; history: { d: string; v: number }[] }[] | null;
-  nav: Record<string, { nav: number; price: number; bubble: number }>;
+  nav: Record<string, Nav>;
 }
 export interface Found {
   file: string;
@@ -88,6 +103,7 @@ export interface Dossier {
     metrics: Record<string, { value: number; score: number | null; method: string }>;
   } | null;
   fundamentals: Record<string, (Fact & { basis?: Fact[] }) | null>;
+  quote: { yesterday_close?: string | null } | null;
   chart: { d: string; c: string; v?: string }[];
   flow_days: { d: string; n: number }[];
   holders: { holders: { name: string; percent: string }[] } | null;

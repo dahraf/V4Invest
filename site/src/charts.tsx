@@ -1,4 +1,5 @@
-import { useMemo, useState, type PointerEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Link } from 'react-router';
 import { day, money, monthYear, n, num, pct, sectorName, weekday } from './format';
 import type { Row } from './data';
 import { useWidth } from './ui';
@@ -19,6 +20,7 @@ export function LineChart({
   read,
   marks = [],
   shut,
+  rest,
   children,
 }: {
   points: Point[];
@@ -29,13 +31,16 @@ export function LineChart({
   marks?: { d: string; text: string }[];
   /** Names a long stretch without trading, which is dotted rather than drawn as a price. */
   shut?: string;
+  /** What the line says as a whole, until a day is pointed at. */
+  rest: string;
   children?: React.ReactNode;
 }) {
   const [box, W] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null);
+  const wide = points.length ? axis(Math.max(...points.map((p) => p.v))).length > 10 : false; // two marks are invisible
   const g = useMemo(() => {
     if (!W || points.length < 2) return null;
-    const right = W < 600 ? 58 : 76;
+    const right = wide ? 88 : W < 600 ? 58 : 76;
     const hasVolume = points.some((p) => p.volume);
     const base = height - 28;
     const floor = hasVolume ? base - 44 : base;
@@ -62,7 +67,7 @@ export function LineChart({
         : [],
     );
     return { right, base, floor, lo, hi, x, y, top, path, area, gaps, hasVolume };
-  }, [W, points, height, shut]);
+  }, [W, points, height, shut, wide]);
   const last = points.length - 1;
   const move = (e: PointerEvent) => {
     if (!g) return;
@@ -80,9 +85,25 @@ export function LineChart({
     <div className="linechart">
       <div className="tools">
         {children}
-        <output>{cur ? `${read(cur, points[(at ?? last) - 1])}${mark ? `، ${mark.text}` : ''}` : ''}</output>
+        <output>{at !== null && cur ? `${read(cur, points[at - 1])}${mark ? `، ${mark.text}` : ''}` : rest}</output>
       </div>
-      <div ref={box} style={{ height }} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
+      <div
+        ref={box}
+        style={{ height }}
+        role="group"
+        aria-label={`${label}، با کلیدهای چپ و راست روز به روز بخوان`}
+        tabIndex={0}
+        onPointerMove={move}
+        onPointerDown={move}
+        onPointerLeave={() => setAt(null)}
+        onBlur={() => setAt(null)}
+        onKeyDown={(e) => {
+          const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+          if (!by) return;
+          e.preventDefault();
+          setAt((i) => Math.max(0, Math.min(last, (i ?? last) + by)));
+        }}
+      >
         {g ? (
           <svg
             key={`${points[0].d}${points.length}${label}`}
@@ -131,11 +152,13 @@ export function LineChart({
               const p = points.find((q) => q.d >= m.d) ?? points[last];
               return <circle key={m.d + m.text} className="event" cx={g.x(p.d)} cy={g.y(p.v)} r="5" />;
             })}
-            {[0, Math.floor(last / 2), last].map((i, j) => (
-              <text key={j} x={g.x(points[i].d)} y={height - 6} textAnchor={(['start', 'middle', 'end'] as const)[j]}>
-                {`\u2067${long ? monthYear(points[i].d) : day(points[i].d)}\u2069`}
-              </text>
-            ))}
+            {[0, Math.floor(last / 2), last].map((i, j) =>
+              j === 1 && W < 330 ? null : (
+                <text key={j} x={g.x(points[i].d)} y={height - 6} textAnchor={(['start', 'middle', 'end'] as const)[j]}>
+                  {`\u2067${long ? monthYear(points[i].d) : day(points[i].d)}\u2069`}
+                </text>
+              ),
+            )}
             {at !== null ? <path className="hair" d={`M${g.x(cur.d)} 4V${g.base}`} /> : null}
             <circle className="dot" cx={g.x(cur.d)} cy={g.y(cur.v)} r="5.5" />
           </svg>
@@ -175,7 +198,7 @@ export function Spread({ rows }: { rows: Row[] }) {
         {bins.map((b, i) => (
           <span key={i} className={i < 5 ? 'down' : i === 5 ? 'flat' : 'up'}>
             {i === 0 || i === 10 ? <em>{n(b)}</em> : null}
-            <i style={{ height: `${Math.max(1.5, (b / top) * 78)}%` }} />
+            <i style={{ height: `${Math.max(1.5, (b / top) * 74)}%` }} />
             <small>{names[i] ? pct(names[i], 0) : i === 5 ? n(0) : ''}</small>
           </span>
         ))}
@@ -271,11 +294,13 @@ export function MarketMap({
   rows,
   mode,
   onPick,
+  onOpen,
   picked,
 }: {
   rows: Row[];
   mode: MapMode;
   onPick: (r: Row) => void;
+  onOpen: (r: Row) => void;
   picked: string;
 }) {
   const [box, W] = useWidth<HTMLDivElement>();
@@ -311,8 +336,38 @@ export function MarketMap({
       };
     });
   }, [rows, W, H, small]);
+  const tapped = useRef('');
+  const armed = (symbol: string) => {
+    const again = tapped.current === symbol;
+    tapped.current = symbol;
+    return again;
+  };
+  // One tab stop for the whole map; the arrows go to the nearest share on that side.
+  const walk = (e: KeyboardEvent) => {
+    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!way) return;
+    e.preventDefault();
+    const all = tiles.flatMap((t) => t.cells).map((c) => ({ r: c.item, x: c.x + c.w / 2, y: c.y + c.h / 2 }));
+    const from = all.find((c) => c.r.symbol === picked);
+    if (!from) return;
+    const far = (c: (typeof all)[0]) => {
+      const along = (c.x - from.x) * way[0] + (c.y - from.y) * way[1];
+      const aside = Math.abs((c.x - from.x) * way[1]) + Math.abs((c.y - from.y) * way[0]);
+      return along > 1 ? along + aside * 2 : Infinity;
+    };
+    const next = all.reduce((a, c) => (far(c) < far(a) ? c : a), from);
+    if (next !== from)
+      box.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(next.r.instrument_id)}"]`)?.focus();
+  };
   return (
-    <div className="map" ref={box} style={{ height: H }}>
+    <div
+      className="map"
+      ref={box}
+      style={{ height: H }}
+      role="group"
+      aria-label="نقشه‌ی بازار، با کلیدهای جهت حرکت کن"
+      onKeyDown={walk}
+    >
       {tiles.map((g) => (
         <div key={g.item.key}>
           {g.head ? (
@@ -337,7 +392,15 @@ export function MarketMap({
                   height: Math.max(1, h - 2),
                   fontSize: size >= 10 ? size : 0,
                 }}
-                onClick={() => onPick(r)}
+                data-id={r.instrument_id}
+                tabIndex={picked === r.symbol ? 0 : -1}
+                onFocus={() => onPick(r)}
+                onClick={(e) => {
+                  // A finger first shows the share below the map; its bar, or a second tap, opens the page.
+                  const touch = (e.nativeEvent as globalThis.PointerEvent).pointerType === 'touch';
+                  if (touch && !armed(r.symbol)) onPick(r);
+                  else onOpen(r);
+                }}
                 onPointerEnter={(e) => e.pointerType === 'mouse' && onPick(r)}
               >
                 {size >= 10 ? <b>{r.symbol}</b> : null}
@@ -401,9 +464,13 @@ export function MoneySides({ sectors }: { sectors: { name: string; net: number }
 }
 
 /** Price against real worth: the middle line is worth, the dot is today's price. */
-export function Gaps({ items }: { items: { name: string; price: string; gap: number }[] }) {
+export function Gaps({
+  items,
+}: {
+  items: { name: string; price: string; gap: number; before?: number; to?: string }[];
+}) {
   const lo = Math.min(-0.05, ...items.map((i) => i.gap)) * 1.08;
-  const hi = Math.max(0.05, ...items.map((i) => i.gap)) * 1.15;
+  const hi = Math.max(0.05, -lo * 0.32, ...items.map((i) => i.gap * 1.15)); // room to name both sides
   const x = (v: number) => ((v - lo) / (hi - lo)) * 100;
   return (
     <div className="gaps">
@@ -416,15 +483,13 @@ export function Gaps({ items }: { items: { name: string; price: string; gap: num
         {items.map((i) => (
           <li key={i.name}>
             <span className="who">
-              <b>{i.name}</b>
+              <b>{i.to ? <Link to={i.to}>{i.name}</Link> : i.name}</b>
               <small>{i.price}</small>
             </span>
             <span className="track" style={{ '--zero': `${x(0)}%` } as React.CSSProperties}>
               <i style={{ left: `${Math.min(x(0), x(i.gap))}%`, width: `${Math.abs(x(i.gap) - x(0))}%` }} />
-              <u
-                className={Math.abs(i.gap) < 0.01 ? 'near' : i.gap > 0 ? 'dear' : 'cheap'}
-                style={{ left: `${x(i.gap)}%` }}
-              />
+              {i.before === undefined ? null : <s style={{ left: `${x(i.before)}%` }} title="روز قبل" />}
+              <u style={{ left: `${x(i.gap)}%` }} />
             </span>
             <b className="gap">{pct(i.gap)}</b>
           </li>

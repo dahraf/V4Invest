@@ -16,7 +16,7 @@ export const num = (v: unknown): number | null => {
 export const n = (v: number, digits = 0) => iso(nf(digits).format(v));
 export const pct = (v: number, digits = 1, sign = true) => {
   const body = nf(digits).format(Math.abs(v) * 100);
-  const mark = body === '0' || !sign ? '' : v > 0 ? '+' : '−';
+  const mark = body === '0' ? '' : v < 0 ? '−' : sign ? '+' : ''; // a minus is never dropped
   return iso(`${mark}${body}%`);
 };
 export const toman = (rial: number) => n(rial / 10);
@@ -75,3 +75,10 @@ const SECTORS: Record<string, string> = {
   'زراعت و خدمات وابسته': 'زراعت',
 };
 export const sectorName = (s: string | null) => (s ? SECTORS[s] || clean(s) : 'سایر');
+
+const MONTHS = 'فروردین اردیبهشت خرداد تیر مرداد شهریور مهر آبان آذر دی بهمن اسفند'.split(' ');
+/** A Solar Hijri date as Codal writes it, 1405-10-09. */
+export const jday = (s: string) => {
+  const [, m, d] = s.split('-').map(Number);
+  return `${n(d)} ${MONTHS[m - 1] ?? ''}`;
+};

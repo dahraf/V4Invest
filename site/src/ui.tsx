@@ -166,6 +166,49 @@ export function Section({
   );
 }
 
+/** Where am I on this long page, and one tap to any part of it. Stays under the header. */
+export function Guide({ parts, lead }: { parts: [string, string][]; lead?: ReactNode }) {
+  const [at, setAt] = useState('');
+  const bar = useRef<HTMLDivElement>(null);
+  const ids = parts.map((p) => p[0]).join();
+  useEffect(() => {
+    const seen = new IntersectionObserver((all) => all.forEach((e) => e.isIntersecting && setAt(e.target.id)), {
+      rootMargin: '-35% 0px -60% 0px',
+    });
+    ids.split(',').forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) seen.observe(el);
+    });
+    return () => seen.disconnect();
+  }, [ids]);
+  useEffect(() => {
+    const row = bar.current;
+    const on = row?.querySelector<HTMLElement>('[aria-current]');
+    if (row && on) row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2 });
+  }, [at]);
+  return (
+    <nav className="guide" aria-label="بخش‌های این صفحه">
+      <div className="in">
+        {lead ? <p>{lead}</p> : null}
+        <div ref={bar}>
+          {parts.map(([id, name]) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={at === id || undefined}
+              onClick={() =>
+                document.getElementById(id)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' })
+              }
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+    </nav>
+  );
+}
+
 export function Skeleton({ label }: { label: string }) {
   return (
     <div className="skeleton" role="status" aria-label={label}>

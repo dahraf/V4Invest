@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { LineChart, MAP_MODES, MapKey, MarketMap, MoneySides, Gaps, Spread, readDay, type MapMode } from './charts';
 import { load, useLoad, useWatch, type Gold, type Market, type Markets, type Notice as Letter, type Row } from './data';
-import { clean, day, list, money, n, num, pct, sectorName, toman, weekday } from './format';
-import { Failed, LimitTag, Move, Print, Section, Seg, Skeleton, Spark, Star, glide } from './ui';
+import { clean, day, jday, list, money, n, num, pct, sectorName, toman, weekday } from './format';
+import { Failed, Guide, LimitTag, Move, Print, Section, Seg, Skeleton, Spark, Star, glide } from './ui';
 
 type Tab = 'up' | 'down' | 'value' | 'in' | 'out' | 'score';
 const TABS: Record<Tab, string> = {
@@ -88,6 +88,8 @@ function Letters({ rows }: { rows: Letter[] }) {
   );
 }
 
+/** The gap one trading day earlier, when that day was read. */
+const yesterday = (h: { v: number }[]) => (h.length > 1 ? h[h.length - 2].v : undefined);
 const FUNDS = ['عیار', 'طلا', 'کهربا', 'دارا یکم', 'پالایش', 'اهرم'];
 
 export default function Home() {
@@ -104,6 +106,7 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
   const [mode, setMode] = useState<MapMode>('d');
   const [tab, setTab] = useState<Tab>('up');
   const { watched } = useWatch();
+  const go = useNavigate();
   const shares = useMemo(() => market.rows.filter((r) => r.instrument_type === 'stock'), [market]);
   const [pick, setPick] = useState<Row>(() => [...shares].sort((a, b) => cap(b) - cap(a))[0]);
   const sum = market.summary;
@@ -155,15 +158,22 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
   const worth = [
     ...gold.exchange
       .filter((g) => g.bubble !== null)
-      .map((g) => ({ name: g.title, price: `${toman(g.price)} تومان`, gap: g.bubble as number })),
-    ...FUNDS.filter((k) => gold.nav[k]).map((k) => ({
+      .map((g) => ({
+        name: g.title,
+        price: `${toman(g.price)} تومان`,
+        gap: g.bubble as number,
+        before: yesterday(g.history.map((h) => ({ v: h.f ? h.v / h.f - 1 : NaN })).filter((h) => !Number.isNaN(h.v))),
+      })),
+    ...FUNDS.filter((k) => gold.nav[k]?.day === sum.last_trade_date).map((k) => ({
       name: `صندوق ${k}`,
-
+      to: `/s/${encodeURIComponent(k)}`,
+      before: yesterday(gold.nav[k].history),
       price: `${toman(gold.nav[k].price)} تومان`,
       gap: gold.nav[k].bubble,
     })),
   ].sort((a, b) => b.gap - a.gap);
-  const mine = shares.filter((r) => watched.includes(r.symbol));
+  const mine = market.rows.filter((r) => watched.includes(r.symbol));
+  const old = Math.floor((Date.now() - Date.parse(sum.last_trade_date)) / 864e5);
   const points = history.map((p) => ({ d: p.d, v: line === 'v' ? p.v : p.e || 0 })).filter((p) => p.v);
 
   return (
@@ -171,7 +181,8 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
       <div className="hero">
         <div className="in">
           <p className="status">
-            <i /> بازار بسته است، {weekday(sum.last_trade_date)} {day(sum.last_trade_date)}
+            <i /> پایان معاملات {weekday(sum.last_trade_date)} {day(sum.last_trade_date)}
+            {old > 5 ? <span className="tag idle">{n(old)} روز پیش</span> : null}
           </p>
           <div className="lead">
             <div>
@@ -193,7 +204,8 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
               points={points}
               height={300}
               label={`نمودار ${line === 'v' ? 'شاخص کل' : 'شاخص هم‌وزن'}`}
-              axis={(v) => `${n(v / 1e6, 2)}M`}
+              axis={(v) => n(Math.round(v / 1e4) * 1e4)}
+              rest={`از ${day(points[0].d)} تا ${day(points[points.length - 1].d)}، ${pct(points[points.length - 1].v / points[0].v - 1)}`}
               read={(p, q) => `${readDay(p.d)}، ${n(p.v)}${q ? `، ${pct(p.v / q.v - 1, 2)}` : ''}`}
             >
               <Seg label="شاخص" options={{ v: 'شاخص کل', e: 'هم‌وزن' }} value={line} onChange={setLine} />
@@ -225,8 +237,19 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
         </div>
       </div>
 
+      <Guide
+        parts={[
+          ...(mine.length ? [['mine', 'واچ‌لیست'] as [string, string]] : []),
+          ['map', 'نقشه'],
+          ['money', 'پول حقیقی'],
+          ['movers', 'سهم‌ها'],
+          ['gold', 'طلا و صندوق'],
+          ['letters', 'خبرها'],
+        ]}
+      />
+
       {mine.length ? (
-        <Section id="mine" question="واچ‌لیست تو" answer={`${n(mine.length)} سهم را دنبال می‌کنی`} wide>
+        <Section id="mine" question="واچ‌لیست تو" answer={`${n(mine.length)} نماد را دنبال می‌کنی`} wide>
           <ShareList rows={mine} show={(r) => `${toman(Number(r.price))} تومان`} />
         </Section>
       ) : null}
@@ -238,7 +261,13 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
         answer={names}
         tools={<Seg label="رنگ نقشه" options={MAP_MODES} value={mode} onChange={setMode} />}
       >
-        <MarketMap rows={shares} mode={mode} picked={pick.symbol} onPick={setPick} />
+        <MarketMap
+          rows={shares}
+          mode={mode}
+          picked={pick.symbol}
+          onPick={setPick}
+          onOpen={(r) => void go(`/s/${encodeURIComponent(r.symbol)}`)}
+        />
         <div className="under">
           <Link className="picked" to={`/s/${encodeURIComponent(pick.symbol)}`}>
             <b>{pick.symbol}</b>
@@ -247,6 +276,7 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
             <Move value={pick.change_1d} />
             <span>پول حقیقی {money(net(pick), true)}</span>
             <Print dims={pick.dims} score={pick.composite} preliminary={pick.preliminary} />
+            <em>صفحه‌ی نماد</em>
           </Link>
           <MapKey mode={mode} />
         </div>
@@ -278,7 +308,7 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
         ground="gold"
         question="طلا و صندوق را گران می‌خری یا ارزان؟"
         answer={`${worth[0].name} ${pct(worth[0].gap, 1, false)} حباب دارد و ${worth[worth.length - 1].name} ${pct(-worth[worth.length - 1].gap, 0, false)} زیر ارزش است`}
-        note="ارزش واقعی یعنی ارزش طلا یا نقره‌ی پشت هر گواهی، یا ارزش دارایی‌های هر واحد صندوق."
+        note="ارزش واقعی یعنی طلا یا نقره‌ی پشت هر گواهی، یا دارایی‌های هر واحد صندوق. دایره‌ی توخالی جای روز قبل است. زیر ارزش بودن وعده‌ی سود نیست، چون این فاصله ممکن است سال‌ها بماند."
       >
         <Gaps items={worth} />
       </Section>
@@ -286,10 +316,12 @@ function Day({ market, wide, gold }: { market: Market; wide: Markets; gold: Gold
       <Section
         id="letters"
         question="چه خبر مهمی آمد؟"
-        answer="تازه‌ترین اطلاعیه‌های کدال"
+        answer={
+          wide.codal.rows[0] ? `اطلاعیه‌های ${jday(wide.codal.rows[0].date_send)} در کدال` : 'اطلاعیه‌ی تازه‌ای نیست'
+        }
         note="گزارش‌های تکراری را کنار گذاشته‌ایم تا خبر مهم گم نشود."
       >
-        <Letters rows={wide.codal.rows} />
+        <Letters rows={wide.codal.rows.filter((a) => a.date_send === wide.codal.rows[0].date_send)} />
       </Section>
     </>
   );

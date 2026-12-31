@@ -57,7 +57,7 @@
   margin: 0;
 }
 html {
-  scroll-padding-top: 76px;
+  scroll-padding-top: 116px;
   -webkit-text-size-adjust: 100%;
 }
 body {
@@ -135,6 +135,13 @@ svg {
   font-size: 18px;
   min-height: 44px;
 }
+.brand {
+  flex: none;
+}
+.find svg,
+.brand svg {
+  flex: none;
+}
 .brand svg {
   width: 30px;
 }
@@ -152,6 +159,8 @@ svg {
   font-weight: 700;
 }
 .find {
+  white-space: nowrap;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -409,6 +418,97 @@ h1 {
   font-size: 13px;
   color: var(--hmute);
   white-space: nowrap;
+}
+
+.facts small {
+  font-weight: 400;
+  color: var(--hmute);
+}
+.facts dd > small {
+  display: block;
+}
+.year {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+}
+.facts .year small {
+  margin: 0;
+}
+.year small:last-child {
+  order: 1;
+}
+.year small {
+  order: 2;
+}
+.year > span {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 4px;
+  margin-block: 14px 8px;
+  border-radius: 2px;
+  background: var(--hline);
+  direction: ltr;
+}
+.year i {
+  position: absolute;
+  top: -5px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* The page's own contents, always in reach */
+.guide {
+  position: sticky;
+  top: 64px;
+  z-index: 4;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.guide .in {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.guide p {
+  display: none;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.guide p b {
+  font-size: 18px;
+}
+.guide div > div {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -20px;
+  padding-inline: 8px;
+}
+.guide button {
+  flex: none;
+  min-height: 48px;
+  padding-inline: 12px;
+  color: var(--mute);
+  box-shadow: inset 0 0 0 transparent;
+  transition:
+    color 0.18s,
+    box-shadow 0.18s;
+}
+.guide button:hover {
+  color: var(--ink);
+}
+.guide button[aria-current] {
+  color: var(--blue);
+  font-weight: 700;
+  box-shadow: inset 0 -3px var(--blue);
 }
 
 /* A topic: its own ground, a question, the answer, the proof */
@@ -742,6 +842,11 @@ h3 {
 .picked > span:nth-child(2) {
   color: var(--mute);
 }
+.picked em {
+  font-style: normal;
+  font-weight: 650;
+  color: var(--blue);
+}
 .mapkey {
   display: flex;
   align-items: center;
@@ -934,14 +1039,21 @@ h3 {
   border-radius: 50%;
   border: 3px solid var(--gold);
 }
-.gaps u.dear {
-  background: var(--down);
-}
-.gaps u.cheap {
-  background: var(--up);
-}
-.gaps u.near {
+.gaps u {
   background: var(--ink);
+}
+.gaps s {
+  position: absolute;
+  top: 7px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--dot);
+}
+.gaps .who a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
 }
 .gaps .gap {
   grid-area: 1 / 2;
@@ -1053,10 +1165,13 @@ h3 {
   border-bottom: 2px solid var(--line);
 }
 .good h3 {
-  border-color: var(--up);
+  border-color: var(--blue);
 }
 .bad h3 {
-  border-color: var(--down);
+  border-color: var(--dot);
+}
+.reasons + .note {
+  margin-top: 14px;
 }
 .reasons li {
   padding-block: 9px;
@@ -1133,21 +1248,30 @@ h3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  align-items: end;
   direction: ltr;
   padding-top: 14px;
 }
-.columns span {
+.columns > div > span {
   text-align: center;
-  display: grid;
+}
+.columns span > span {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+}
+.columns span > span + span {
+  justify-content: start;
+  border-top: 1px solid var(--dot);
 }
 .columns b {
   direction: rtl;
   font-size: 14px;
+  line-height: 24px;
   font-weight: 650;
   white-space: nowrap;
 }
 .columns i {
+  flex: none;
   border-radius: 4px 4px 0 0;
   background: var(--dot);
 }
@@ -1155,15 +1279,14 @@ h3 {
   background: var(--blue);
 }
 .columns .loss i {
-  background: none;
-  border: 2px solid var(--down);
-  border-bottom: 0;
+  border-radius: 0 0 4px 4px;
+  background: var(--down);
 }
 .columns small {
+  display: block;
   direction: rtl;
   font-size: 13px;
   color: var(--mute);
-  border-top: 1px solid var(--dot);
   padding-top: 4px;
 }
 .flowbars figcaption {
@@ -1194,6 +1317,23 @@ h3 {
   top: 50%;
   background: var(--down);
   border-radius: 0 0 3px 3px;
+}
+.flowbars.neutral .up i,
+.flowbars.neutral .down i {
+  background: var(--mute);
+}
+.flowbars.neutral > div {
+  max-width: 420px;
+  height: 120px;
+}
+.flowbars.neutral > p {
+  max-width: 420px;
+}
+.figures.first {
+  margin: 0 0 22px;
+  padding: 0;
+  border: 0;
+  grid-template-columns: 1fr 1fr;
 }
 .flowbars [data-on] {
   background: var(--line);
@@ -1342,25 +1482,28 @@ h3 {
 @media (max-width: 699px) {
   .sides li:nth-child(n + 5),
   .shares li:nth-child(n + 7),
-  .letters li:nth-child(n + 6) {
-    display: none;
-  }
-  .sides {
-    gap: 26px;
-  }
-  .spread > div {
-    height: 170px;
-  }
-}
-@media (max-width: 699px) {
-  .sides li:nth-child(n + 5),
-  .shares li:nth-child(n + 7),
   .letters li:nth-child(n + 6),
   .holders li:nth-child(n + 6) {
     display: none;
   }
   .spread > div {
     height: 170px;
+  }
+  /* a finger on the map sees its answer at once, wherever the map is */
+  .under {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-inline: -20px;
+    padding: 4px 20px calc(8px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+  }
+  .picked {
+    gap: 0 14px;
+  }
+  .picked > span:nth-child(2) {
+    display: none;
   }
   .lead:has(.star) {
     grid-template-columns: 1fr auto;
@@ -1434,6 +1577,13 @@ h3 {
   }
 }
 @media (min-width: 960px) {
+  .guide p {
+    display: flex;
+  }
+  .guide div > div {
+    margin: 0;
+    padding: 0;
+  }
   .top nav {
     display: block;
   }
@@ -1494,7 +1644,7 @@ h3 {
   }
   .pair .say {
     position: sticky;
-    top: 96px;
+    top: 148px;
     align-self: start;
   }
   .finder {
