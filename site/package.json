@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "check": "tsc --noEmit && prettier --check src index.html",
+    "check": "node tokens.mjs && tsc --noEmit && prettier --check src index.html",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
