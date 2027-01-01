@@ -15,3 +15,4 @@ loss hangs below the line; a gap to real worth is not coloured as good or bad; f
 a phone the first tap shows the share and the second opens it.
 A shortened list always says how many there are and opens in place (`More`). The page guide measures positions itself, because an
 IntersectionObserver ignores its margins inside another site's frame, where the preview is shown.
+Design criteria and tokens: [DESIGN.md](DESIGN.md).
