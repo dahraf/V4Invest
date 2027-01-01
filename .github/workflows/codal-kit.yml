@@ -19,11 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -35,7 +35,7 @@ jobs:
           gradle wrapper --gradle-version 8.11.1 -q 2>/dev/null || true
           ./gradlew -q :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../v4invest-codal-android.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: codal-kit
           path: build/v4invest-codal-*
@@ -52,7 +52,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: codal-kit
       - name: Unpack and run with a stand-in for Codal
@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: codal-kit
       - name: Open the app on an emulator
@@ -111,7 +111,7 @@ jobs:
           adb shell dumpsys activity exit-info ir.v4.codal | grep -E 'reason|description' || true
           adb logcat -d -b crash | tail -40
           adb shell pidof ir.v4.codal  # still running after the press
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phone
